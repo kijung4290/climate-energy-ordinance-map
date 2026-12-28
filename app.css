@@ -102,3 +102,4 @@ footer li{margin-bottom:4px;max-width:88ch}
 @media(max-width:1020px){.map{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:none}.map>*{grid-area:auto!important}.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.top,.topics,main,footer{padding-inline:16px}.map{grid-template-columns:minmax(0,1fr)}.find,.find input{width:100%}.top nav{margin-inline:-6px}.top nav a{padding:9px 10px}.filters select{flex:1 1 45%}.tiles button{height:40px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.rows .hint{margin:0 4px 12px}

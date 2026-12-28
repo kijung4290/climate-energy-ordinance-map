@@ -2,7 +2,7 @@
 const D = window.ORD, $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dot = d => d ? d.replaceAll('-', '. ').replace(/\. 0/g, '. ') + '.' : '확인 안 됨';
-const LEVEL = { own: '전용 조례 있음', clause: '다른 조례에 조항 있음', none: '찾지 못함' };
+const LEVEL = { own: '전용 조례 있음', clause: '일부만 있음', none: '찾지 못함' };
 const AREA = { 서울특별시: 'se', 인천광역시: 'ic', 경기도: 'gg', 강원특별자치도: 'gw', 충청남도: 'cn', 충청북도: 'cb', 경상북도: 'gb', 전북특별자치도: 'jb', 대구광역시: 'dg', 울산광역시: 'us', 전남광주통합특별시: 'jn', 경상남도: 'gn', 부산광역시: 'bs', 제주특별자치도: 'jj' };
 
 if (!D) { $('#main').innerHTML = '<p class="empty">조례 자료(data/index.js)를 불러오지 못했습니다. data 폴더가 index.html과 같은 곳에 있는지 확인해 주세요.</p>'; throw new Error('자료 없음'); }
@@ -54,8 +54,8 @@ function viewMap() {
   const mid = ['세종특별자치시', '대전광역시'];
   $('#main').innerHTML = `
     <h2 class="lead">전국 지자체 ${all}곳 가운데 <em>${n.none}곳</em>에서는 ${esc(D.topics[t])} 조례를 찾지 못했습니다</h2>
-    <p class="note">${canClause ? `전용 조례가 있는 곳은 ${n.own}곳, 다른 조례 안에 관련 조항만 있는 곳은 ${n.clause}곳입니다.` : `조례가 있는 곳은 ${n.own}곳입니다.`} 지역을 누르면 그 지역의 조례와 참고할 만한 다른 지역 조례가 나옵니다.</p>
-    <div class="bar"><div class="legend"><span><i class="own"></i>${canClause ? '전용 조례' : '조례 있음'}</span>${canClause ? '<span><i class="clause"></i>다른 조례에 조항</span>' : ''}<span><i class="none"></i>찾지 못함</span></div>
+    <p class="note">${canClause ? `전용 조례가 있는 곳은 ${n.own}곳, 다른 조례의 조항처럼 일부만 있는 곳은 ${n.clause}곳입니다.` : `조례가 있는 곳은 ${n.own}곳입니다.`} 지역을 누르면 그 지자체의 조례만 모아 보여 줍니다.</p>
+    <div class="bar"><div class="legend"><span><i class="own"></i>${canClause ? '전용 조례' : '조례 있음'}</span>${canClause ? `<span><i class="clause"></i>일부만 있음 (다른 조례의 조항${t === 'energy' ? ', 임대주택 공동전기료' : ''})</span>` : ''}<span><i class="none"></i>찾지 못함</span></div>
       <form class="find" id="find"><input type="search" list="names" id="regionQ" placeholder="지역 이름 (예: 원주시)" aria-label="지역 이름"><datalist id="names">${D.units.map(u => `<option value="${esc(full(u))}">`).join('')}</datalist><button class="btn main">보기</button></form></div>
     <div class="map">${D.sidos.filter(s => !mid.includes(s)).map(block).join('')}<div class="stack" style="grid-area:dj">${mid.map(block).join('')}</div></div>`;
   $('#find').onsubmit = e => {
@@ -87,7 +87,7 @@ function viewTrend() {
       ${years.map((y, k) => { const v = made[y] || 0, h = scale(v), x = k * w + (w - bar) / 2; return `<g><title>${y}년 제정 ${v}개, 개정 ${amended[y] || 0}회</title><rect x="${k * w}" y="0" width="${w}" height="${H}" fill="transparent"/><rect x="${x}" y="${H - 28 - h}" width="${bar}" height="${h}" rx="3" fill="var(--hue)"/>${v ? `<text class="v" x="${k * w + w / 2}" y="${H - 34 - h}" text-anchor="middle">${v}</text>` : ''}<text x="${k * w + w / 2}" y="${H - 8}" text-anchor="middle">${years.length > 14 ? "'" + String(y).slice(2) : y}</text></g>`; }).join('')}
       <line x1="0" x2="${W}" y1="${H - 28}" y2="${H - 28}" stroke="#98a3b8"/></svg>
       <details><summary>제정·개정 횟수 표로 보기</summary><div class="scroll"><table class="cmp" style="min-width:0"><thead><tr><th>연도</th><th>제정</th><th>개정</th></tr></thead><tbody>${[...years].reverse().map(y => `<tr><th>${y}</th><td>${made[y] || 0}개</td><td>${amended[y] || 0}회</td></tr>`).join('')}</tbody></table></div></details>
-      <p class="note">이미 폐지된 조례는 들어 있지 않아, 예전 해의 수는 당시 실제보다 적을 수 있습니다.${again ? ` 2026년 7월 이후 전남광주통합특별시와 인천의 새 구에서 제정한 ${again}개는 개편에 따라 다시 만든 조례가 섞여 있어 그래프에서 뺐습니다.` : ''}</p></section>
+      <p class="note">이미 폐지된 조례는 들어 있지 않아, 예전 해의 수는 당시 실제보다 적을 수 있습니다.${again ? ` 2026년 7월부터 1년 동안 전남광주통합특별시와 인천의 새 구에서 제정한 ${again}개는 개편에 따라 다시 만든 조례가 섞여 있어 그래프에서 뺐습니다.` : ''}</p></section>
     <section class="panel"><h2>최근 바뀐 전용 조례</h2><ul class="rows">${recent.map(row).join('')}</ul></section></div>`;
 }
 
@@ -104,7 +104,7 @@ function viewList() {
   $('#main').innerHTML = `<h2 class="lead">${esc(D.topics[S.t])} 조례 찾기</h2>
     <div class="filters"><input type="search" id="fq" placeholder="지역이나 조례 이름" aria-label="지역이나 조례 이름" value="${esc(F.q)}">
     <select id="fsido" aria-label="시도">${opt({ '': '전국', ...Object.fromEntries(D.sidos.map(s => [s, s])) }, F.sido)}</select>
-    <select id="flv" aria-label="조례 형태">${opt({ '': '전용 조례와 조항 모두', own: '전용 조례만', clause: '조항만' }, F.lv)}</select>
+    <select id="flv" aria-label="조례 형태">${opt({ '': '전용과 일부 모두', own: '전용 조례만', clause: '일부만 다룬 조례' }, F.lv)}</select>
     <select id="ffeat" aria-label="담긴 내용">${opt({ '': '담긴 내용 전체', ...D.features }, F.feat)}</select>
     <select id="fsort" aria-label="정렬">${opt({ new: '최근 바뀐 순', many: '담긴 내용이 많은 순', org: '지역 이름순' }, F.sort)}</select></div>
     <div id="result"></div>`;
@@ -158,23 +158,16 @@ async function viewCompare() {
 
 /* ── 상세 창 ── */
 const head = back => `<div class="sh">${back ? `<button class="btn" data-back>← ${esc(back)}</button>` : '<span></span>'}<button class="btn" data-close>닫기</button></div>`;
-function examples(u, t) {
-  const score = i => i.f.length + (i.sd === u.sido ? 2 : 0);   // 담긴 내용이 많은 조례를 먼저, 같은 시도면 조금 앞에
-  return D.items.filter(i => i.t[t] === 'own' && i.u && i.u !== u.id && (!unit.get(i.u).name === !u.name))
-    .sort((a, b) => score(b) - score(a))
-    .filter((i, k, all) => all.findIndex(x => x.sd === i.sd) === k).slice(0, 3);   // 시도마다 하나씩만
-}
 function sheetRegion(u) {
-  const mine = byUnit.get(u.id), up = u.name ? D.units.find(x => x.sido === u.sido && !x.name) : null;
+  const mine = byUnit.get(u.id), det = window.ORD_DETAIL || {};
+  // 다른 조례에 든 조항이면 어느 조문인지 함께 보여 준다. 조문 자료는 늦게 도착할 수 있다.
+  const where = (i, t) => i.t[t] === 'clause' && det[i.s] ? `<p class="hint">관련 조문: ${det[i.s].x.filter(a => a[2].includes(t)).map(a => esc(a[0])).join(', ')}</p>` : '';
   const sec = Object.entries(D.topics).map(([t, n]) => {
-    const l = level(u.id, t), its = mine.filter(i => i.t[t]), parent = up && l !== 'own' ? byUnit.get(up.id).filter(i => i.t[t] === 'own') : [];
-    const ex = l !== 'own' && t !== 'general' ? examples(u, t) : [];
+    const l = level(u.id, t), its = mine.filter(i => i.t[t]).sort((a, b) => (b.t[t] === 'own') - (a.t[t] === 'own'));
     return `<section class="st" data-topic="${t}"><header><span>${esc(n)}</span><span class="badge ${l}">${LEVEL[l]}</span></header>
-      ${its.length ? `<ul class="rows">${its.map(row).join('')}</ul>` : ''}
-      ${parent.length ? `<p class="hint">${esc(up.sido)} 조례는 있습니다.</p><ul class="rows">${parent.map(row).join('')}</ul>` : ''}
-      ${ex.length ? `<p class="hint">참고할 만한 다른 지역 조례</p><ul class="rows">${ex.map(row).join('')}</ul>` : ''}</section>`;
+      ${its.length ? `<ul class="rows">${its.map(i => row(i).replace('</li>', where(i, t) + '</li>')).join('')}</ul>` : ''}</section>`;
   }).join('');
-  return head() + `<div class="sb"><h2 id="sheetTitle">${esc(full(u))}</h2><div class="acts"><button class="btn main" data-copy="${u.id}">현황 요약 복사</button></div>${sec}</div>`;
+  return head() + `<div class="sb"><h2 id="sheetTitle">${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.</p><div class="acts"><button class="btn main" data-copy="${u.id}">현황 요약 복사</button></div>${sec}</div>`;
 }
 function summary(u) {
   const L = [`[${full(u)} 기후·에너지 조례 현황] ${D.at.slice(0, 10)} 기준`, ''];
@@ -182,7 +175,6 @@ function summary(u) {
     if (t === 'general') continue;
     L.push(`■ ${n}: ${LEVEL[level(u.id, t)]}`);
     for (const i of byUnit.get(u.id).filter(i => i.t[t])) L.push(`- ${i.n} (${dot(i.p)} ${i.k}) ${original(i.s)}`);
-    if (level(u.id, t) !== 'own') for (const i of examples(u, t)) L.push(`- 참고: ${i.o} 「${i.n}」 ${original(i.s)}`);
     L.push('');
   }
   L.push('출처: 법제처 국가법령정보센터. 자동 분류 결과이므로 원문을 확인하고 사용하세요.');
@@ -193,7 +185,7 @@ function sheetOrd(i, back) {
   const art = (a, hot) => `<div class="art${hot ? '' : ' plain'}"><b>${esc(a[0])}</b>${a[1].map(l => `<p${/^(\d+|[가-힣])\./.test(l) ? ' class="ho"' : ''}>${esc(l)}</p>`).join('')}</div>`;
   const hot = d.x.filter(a => a[2].length);
   return head(back) + `<div class="sb" data-topic="${i.t[S.t] ? S.t : main}"><h2 id="sheetTitle">${esc(i.n)}</h2>
-    <p style="margin-top:8px">${Object.entries(i.t).map(([t, l]) => `<span class="tag">${esc(D.topics[t])}${l === 'clause' ? ' 조항' : ''}</span>`).join('')}</p>
+    <p style="margin-top:8px">${Object.entries(i.t).map(([t, l]) => `<span class="tag">${esc(D.topics[t])}${l === 'clause' ? ' (일부)' : ''}</span>`).join('')}</p>
     <dl class="meta"><dt>지자체</dt><dd>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</dd><dt>담당 부서</dt><dd>${esc(d.d || '확인 안 됨')}${d.tel ? ` <a href="tel:${esc(d.tel)}">${esc(d.tel)}</a>` : ''}</dd>
     <dt>시행일</dt><dd>${dot(i.e)}</dd>${i.b ? '<dt>지원 문구</dt><dd>단체장이 “지원할 수 있다”고 정함 (재량)</dd>' : ''}${i.i ? `<dt>관련 조항 신설</dt><dd>${dot(i.i)}</dd>` : ''}</dl>
     <div class="acts"><a class="btn main" href="${original(i.s)}" target="_blank" rel="noopener">법령정보센터 원문 열기</a><button class="btn" data-pick="${i.s}" aria-pressed="${picks.includes(i.s)}">${picks.includes(i.s) ? '비교에서 빼기' : '비교에 담기'}</button></div>
@@ -212,7 +204,11 @@ async function sheet() {
     try { await detail(i.sd); } catch (e) { s.innerHTML = head() + `<div class="sb"><p id="sheetTitle">${esc(e.message)} 창을 닫고 다시 열어 주세요.</p></div>`; return; }
     if (S.o !== want) return;
     s.innerHTML = sheetOrd(i, S.r && full(unit.get(S.r)));
-  } else s.innerHTML = sheetRegion(unit.get(S.r));
+  } else {
+    const want = S.r, u = unit.get(want);
+    s.innerHTML = sheetRegion(u);
+    detail(u.sido).then(() => { if (S.r === want && !S.o && s.open) { const y = s.scrollTop; s.innerHTML = sheetRegion(u); s.scrollTop = y; } }, () => {});
+  }
   s.scrollTop = 0;
 }
 
@@ -244,7 +240,7 @@ document.addEventListener('click', async e => {
 });
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#sheet').addEventListener('close', () => { if (S.r || S.o) go({ r: '', o: '' }); opener?.isConnected && opener.focus(); });
-$('#foot').innerHTML = `<ul><li>자료: <a href="https://www.law.go.kr" target="_blank" rel="noopener">법제처 국가법령정보센터</a>, ${dot(D.at.slice(0, 10))} 수집. 시행 중인 조례만 담았고 규칙과 교육청 조례는 뺐습니다.</li>
+$('#foot').innerHTML = `<ul><li>자료: <a href="https://www.law.go.kr" target="_blank" rel="noopener">법제처 국가법령정보센터</a>, ${dot(D.at.slice(0, 10))} 수집. 해마다 6월과 12월에 갱신합니다. 시행 중인 조례만 담았고 규칙과 교육청 조례는 뺐습니다.</li>
   <li>주제와 담긴 내용은 조례 이름과 조문의 낱말로 자동 분류했습니다. ‘찾지 못함’은 조례가 없다는 확정이 아니니, 인용하기 전에 원문을 확인해 주세요.</li>
   <li>통합·개편 전 지자체 이름으로 남은 조례는 조례 찾기에만 나오고 지역별 집계에서는 뺐습니다.</li></ul>`;
 addEventListener('hashchange', render);

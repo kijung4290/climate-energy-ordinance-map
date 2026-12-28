@@ -30,7 +30,7 @@ async function request(path, body) {
       await sleep(1500 * (i + 1));
     }
   }
-  throw new Error(`${path.slice(0, 80)} 실패: ${last.message}`);
+  throw new Error(`${path.slice(0, 80)} ${body?.ordinSeq ?? ''} 실패: ${last.message}`);
 }
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '·' };

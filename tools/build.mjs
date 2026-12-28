@@ -17,10 +17,11 @@ for (const s of sidos) {
 }
 const byName = new Map(units.map(u => [(u.sido + ' ' + u.name).trim(), u]));
 
-// 2026년 7월 행정구역 개편으로 새로 출범한 지자체. 그 뒤의 '제정'은 옛 조례를 다시 만든 것이 섞여 추이에서 뺀다.
-const REORG = '2026-07-01', reborn = u => u.sido === '전남광주통합특별시' || (u.sido === '인천광역시' && ['검단구', '서해구', '영종구', '제물포구'].includes(u.name));
+// 2026년 7월 행정구역 개편으로 새로 출범한 지자체. 첫 1년의 '제정'은 옛 조례를 다시 만든 것이 섞여 추이에서 뺀다.
+const REORG = ['2026-07-01', '2027-06-30'], reborn = u => u.sido === '전남광주통합특별시' || (u.sido === '인천광역시' && ['검단구', '서해구', '영종구', '제물포구'].includes(u.name));
 const items = [], details = {}, dropped = { edu: 0, off: 0 }, unmatched = {};
 for (const { seq, org: listed } of found.list) {
+  if (!fs.existsSync(path.join(ROOT, `.cache/body/${seq}.json`))) { (unmatched['열리지 않음'] ??= []).push(seq); continue; }
   const doc = read(`.cache/body/${seq}.json`);
   const bare = doc.org.match(/^(.*?),\s*([\d-]*)$/);   // 부서 없이 전화번호만 붙은 기관 이름
   if (bare) [, doc.org, doc.tel] = bare;
@@ -40,6 +41,7 @@ for (const { seq, org: listed } of found.list) {
   const legacy = !!old || !unit;
   if (!sido) { (unmatched[doc.org] ??= []).push(seq); continue; }
   if (!unit) (unmatched[doc.org] ??= []).push(seq);
+  if (!fs.existsSync(path.join(ROOT, `.cache/hist/${seq}.json`))) { (unmatched['이력 없음(npm run update 필요)'] ??= []).push(seq); continue; }
   const hist = read(`.cache/hist/${seq}.json`).filter(h => h.promulgated).sort((a, b) => a.promulgated < b.promulgated ? -1 : 1);
   const first = hist[0];
   const item = {
@@ -52,7 +54,7 @@ for (const { seq, org: listed } of found.list) {
   const ins = r.key.map(k => k.inserted).filter(Boolean).sort()[0];
   if (ins) item.i = ins;
   if (legacy) item.l = 1;
-  else if (item.a >= REORG && reborn(unit)) item.r = 1;
+  else if (item.a >= REORG[0] && item.a <= REORG[1] && reborn(unit)) item.r = 1;
   items.push(item);
   details[seq] = {
     d: doc.dept, tel: doc.tel, h: hist.map(h => [h.promulgated, h.kind, h.seq]),

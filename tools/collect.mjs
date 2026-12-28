@@ -2,17 +2,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as law from './law.mjs';
+import { analyze } from './classify.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const C = p => path.join(ROOT, '.cache', p);
 const read = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const write = (p, v) => fs.writeFileSync(p, JSON.stringify(v));
 
-export const NAME_QUERIES = ['에너지', '기후', '탄소중립', '녹색성장', '폭염', '한파', '온열', '난방', '연탄', '태양광', '햇빛', '정의로운 전환', '자연재난'];
+export const NAME_QUERIES = ['에너지', '기후', '탄소중립', '녹색성장', '폭염', '한파', '온열', '난방', '연탄', '태양광', '햇빛', '정의로운 전환', '자연재난', '전기요금', '월동'];
 export const ARTICLE_QUERIES = [
   '"기후위기 취약계층"', '"기후위기취약계층"', '"기후변화 취약계층"', '"기후위기에 취약한"', '"폭염 취약계층"', '"한파 취약계층"',
   '"에너지 취약계층"', '"에너지취약계층"', '"에너지 빈곤층"', '"에너지빈곤층"', '"에너지 소외계층"', '"에너지소외계층"', '"에너지이용 소외계층"',
   '"에너지복지"', '"에너지 복지"', '"에너지바우처"', '"에너지이용권"', '"난방비"', '"냉방비"', '"냉난방비"',
+  '"연료비"', '"전기요금"', '"월동"', '"에너지 비용"', '"에너지효율 개선"', '"무더위쉼터"', '"한파쉼터"', '"폭염ㆍ한파"', '"온열질환"', '"기후재난"',
 ];
 
 async function pool(items, n, fn) {
@@ -37,12 +39,22 @@ for (const [mode, list] of [['name', NAME_QUERIES], ['article', ARTICLE_QUERIES]
 const list = [...found.values()];
 write(C('found.json'), { at: new Date().toISOString(), list });
 
-for (const [dir, fn] of [['body', law.body], ['hist', law.history]]) {
-  const todo = list.filter(r => !fs.existsSync(C(`${dir}/${r.seq}.json`)));
-  console.log(`${dir}: ${list.length}개 가운데 ${todo.length}개를 새로 받음`);
+// 법령정보센터에서 열리지 않는 조례가 가끔 있다. 몇 건은 건너뛰고 다음 갱신 때 다시 받되, 많으면 장애로 보고 멈춘다.
+const MAX_SKIP = 10, skipped = [];
+async function download(dir, rows, fn) {
+  const todo = rows.filter(r => !fs.existsSync(C(`${dir}/${r.seq}.json`)));
+  console.log(`${dir}: ${rows.length}개 가운데 ${todo.length}개를 새로 받음`);
   await pool(todo, 2, async (r, k) => {
-    write(C(`${dir}/${r.seq}.json`), await fn(r.seq));
+    try { write(C(`${dir}/${r.seq}.json`), await fn(r.seq)); } catch (e) {
+      skipped.push(`${dir}/${r.seq}`);
+      if (e.stop || skipped.length > MAX_SKIP) throw e;
+    }
     if (k % 200 === 199) console.log(`  ${k + 1}/${todo.length}`);
   });
 }
+await download('body', list, law.body);
+// 이력은 주제에 맞는 조례만 받는다.
+const relevant = list.filter(r => fs.existsSync(C(`body/${r.seq}.json`)) && analyze(read(C(`body/${r.seq}.json`))));
+await download('hist', relevant, law.history);
+if (skipped.length) console.log('열리지 않아 건너뜀:', skipped.join(', '));
 console.log('수집 끝');

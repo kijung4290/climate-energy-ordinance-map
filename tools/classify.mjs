@@ -12,7 +12,7 @@ export const norm = s => s.replace(/[ㆍ‧∙•･·]/g, '·').replace(/\s+/g,
 
 const POOR = /저소득|취약\s*계층|취약\s*가구|소외\s*계층|빈곤층|수급자|수급권자|차상위|홀로\s*사는|독거|한부모/;
 const ENERGY_POOR = /에너지\s*(이용\s*)?(취약|빈곤|소외)|에너지\s*복지|에너지\s*바우처|에너지\s*이용권/;
-const HEAT_COST = /(냉|난)방비|난방\s*연료|난방유|(?<!무)연탄/;
+const HEAT_COST = /(냉|난)방\s*비|난방\s*연료|난방유|연료비|전기\s*(요금|료)|(?<!무)연탄/;
 // 목적·정의·원칙에 낱말만 나온 것은 조항이 있다고 보지 않는다.
 const PREAMBLE = /\((목적|정의|용어의?\s*정의|기본\s*(원칙|이념|방향)|다른\s*(조례|법령)[^)]*|적용\s*범위)\)/;
 const CLIMATE_POOR = /기후\s*(위기|변화|재난)?[^.]{0,14}취약\s*(계층|집단|가구|주민|한\s*계층)|(폭염|한파)[^.]{0,20}취약\s*(계층|집단|가구|주민)|취약\s*계층[^.]{0,20}(폭염|한파)/;
@@ -20,20 +20,26 @@ const CLIMATE_POOR = /기후\s*(위기|변화|재난)?[^.]{0,14}취약\s*(계층
 export function nameTopics(rawName) {
   const n = norm(rawName);
   const t = [];
-  if (ENERGY_POOR.test(n) || /(냉|난)방비|연료비|(?<!무)연탄/.test(n) || (POOR.test(n) && /에너지|난방|연료|전기요금/.test(n))) t.push('energy');
+  if (ENERGY_POOR.test(n) || (/(냉|난)방비|연료비|(?<!무)연탄/.test(n) && !/차량|자동차|택시/.test(n)) || (POOR.test(n) && /에너지|난방|연료|전기\s*요금/.test(n) && !/공동\s*전기|임대|보안등/.test(n))) t.push('energy');
   if (/폭염|한파|온열|혹서|혹한/.test(n) || /기후.*(취약|격차|불평등|약자|정의)/.test(n) || /(동절기|하절기|겨울철|여름철).*취약/.test(n)) t.push('vulnerable');
   if (/기후|탄소\s*중립|녹색\s*성장|정의로운\s*전환/.test(n) && !t.includes('vulnerable') && !/작물|총회/.test(n)) t.push('climate');
   if (!t.length && /에너지|태양광|햇빛/.test(n)) t.push('general');
   return t;
 }
 
+// 임대주택 공동전기료(복도·보안등) 조례는 저소득층을 돕지만 가구의 냉난방을 돕는 조례는 아니어서 '일부'로만 센다.
+const SHARED_POWER = /(임대|저소득|수급).*전기\s*(요금|료)/;
 // 난방비는 저소득·취약계층 가구를 돕는 조문만 센다. 어린이집·경로당 같은 시설 운영비는 뺀다.
 const FACILITY = /보육|어린이|아동|경로당|회관|공동\s*(주거|생활)|노인\s*여가|시설\s*(설치|운영|관리)/;
+// '노인복지시설 운영비 및 냉난방비'처럼 시설에 주는 돈은 뺀다. 같은 줄에 취약계층이 있으면 센다.
+// 긴급복지지원 조례의 '전기요금 체납'은 위기 사유일 뿐 지원 내용이 아니다.
+const householdCost = l => HEAT_COST.test(l) && !/체납|미납|단전/.test(l) && (POOR.test(l) || !/운영|시설|경로당|회관|부식비|사용료|공과금/.test(l));
 export function articleTopics(article, name = '') {
   // 「○○시 에너지 복지 조례」처럼 다른 법규 이름을 인용한 부분은 지우고 본다.
   const s = norm(article.label + ' ' + article.lines.join(' ')).replace(/「[^」]*」/g, '');
   const t = [];
-  if (ENERGY_POOR.test(s) || HEAT_COST.test(s) && POOR.test(s) && !FACILITY.test(norm(name))) t.push('energy');
+  if (ENERGY_POOR.test(s) || POOR.test(s) && !FACILITY.test(norm(name)) && !/쉼터/.test(article.label) && article.lines.some(l => householdCost(norm(l)))) t.push('energy');
+  if (!t.length && SHARED_POWER.test(norm(name)) && /전기\s*(요금|료)|지원/.test(s)) t.push('energy');
   if (CLIMATE_POOR.test(s)) t.push('vulnerable');
   return t;
 }
@@ -79,7 +85,7 @@ export function analyze(doc) {
   for (const t of dedicated) topics[t] = 'own';
   // 에너지·기후와 무관한 조례의 책무 조문에 '에너지 복지 증진'이라고만 적힌 것은 선언으로 보고 뺀다.
   const related = /에너지|기후|탄소|녹색|폭염|한파|재난/.test(doc.name);
-  const declared = h => !related && (/책무/.test(h.a.label) || /행정기구|가로등|기금\s*관리/.test(doc.name));
+  const declared = h => !related && (/책무/.test(h.a.label) || /행정기구|기금\s*관리/.test(doc.name)) || /가로등|보안등|조명/.test(doc.name);
   for (const h of hits) if (!declared(h) && !PREAMBLE.test(norm(h.a.label))) for (const t of h.topics) topics[t] ??= 'clause';
   for (const h of hits) h.topics = h.topics.filter(t => topics[t]);
   if (!Object.keys(topics).length) return null;
