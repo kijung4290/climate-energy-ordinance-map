@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
+import { stamp } from './stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), DRY = process.argv.includes('--dry');
 const LOG = path.join(ROOT, '.cache', 'auto-update.log');
@@ -33,7 +34,7 @@ try {
   if (!DRY) {
     if (git('branch', '--show-current') !== 'main') throw new Error('main 브랜치가 아닙니다.');
     // 지난번에 끊기며 남은 자료는 되돌린다. 자료는 언제든 다시 만들 수 있다.
-    git('checkout', '--', 'data');
+    git('checkout', '--', 'data'); stamp();
     // 작업 중이던 수정이 자동 갱신에 섞여 공개되지 않게 한다.
     if (git('status', '--porcelain')) throw new Error('저장하지 않은 수정이 있어 갱신하지 않았습니다.');
     step = '원격 저장소와 맞추기'; git('pull', '--ff-only', '-q');
@@ -46,7 +47,7 @@ try {
   const result = `새로 생기거나 개정된 조례 ${added}개, 바뀌거나 사라진 옛 판 ${gone}개`;
   if (!DRY) {
     step = '커밋·푸시';
-    git('add', 'data');
+    git('add', 'data', 'index.html');
     if (git('diff', '--cached', '--name-only')) git('commit', '-q', '-m', `chore(자료): ${new Date().toLocaleDateString('sv-SE')} 조례 자료 자동 갱신`, '-m', result);
     git('push', '-q', 'origin', 'main');   // 지난번에 푸시만 실패했어도 이번에 함께 올라간다
   }
@@ -56,7 +57,7 @@ try {
   const why = String(e.stderr || e.message).trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 400);
   log(`실패 (${step}): ${why}`);
   // 받다가 만 자료가 남아 다음 갱신을 막지 않게 되돌린다. 커밋까지 끝났으면 다음 실행 때 함께 올라간다.
-  if (!DRY && ['조례 받기', '자료 만들기'].includes(step)) git('checkout', '--', 'data');
+  if (!DRY && ['조례 받기', '자료 만들기'].includes(step)) { git('checkout', '--', 'data'); stamp(); }
   notify(`조례 자료를 갱신하지 못했습니다. 웹의 자료는 그대로입니다. 단계: ${step}. ${why}`);
   process.exitCode = 1;
 }

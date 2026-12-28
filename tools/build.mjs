@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { analyze, articleTopics, TOPICS, FEATURES, GIFTS } from './classify.mjs';
 import { compare, baseVersion } from './diff.mjs';
+import { stamp } from './stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
@@ -106,6 +107,8 @@ fs.writeFileSync(out, 'window.ORD=' + JSON.stringify({
 const bySido = {};
 for (const it of items) (bySido[it.sd] ??= {})[it.s] = details[it.s];
 sidos.forEach((s, i) => fs.writeFileSync(path.join(ROOT, `data/d${i}.js`), `window.ORD_DETAIL=Object.assign(window.ORD_DETAIL||{},${JSON.stringify(bySido[s.name] ?? {})});\n`));
+
+stamp();
 
 const cnt = (t, lv) => items.filter(i => i.t[t] === lv).length;
 console.log(`지자체 ${units.length}곳, 조례 ${items.length}개 (제외: 교육청 ${dropped.edu}, 주제 무관 ${dropped.off})`);

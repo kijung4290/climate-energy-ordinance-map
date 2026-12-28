@@ -31,7 +31,7 @@ npm run update
 
 `tools/collect.mjs`가 국가법령정보센터 공개 화면에서 자료를 받아 `.cache/`에 두고, `tools/build.mjs`가 분류해 `data/`를 다시 만듭니다. 처음에는 20분 남짓 걸리고, 다음부터는 새로 바뀐 조례만 받습니다. 조례 수가 10% 넘게 줄면 사이트 구조가 바뀐 것으로 보고 저장하지 않습니다.
 
-분류 규칙만 고쳤으면 `npm run build`, 규칙 시험은 `npm test`입니다.
+화면(`app.css`·`app.js`)을 고쳤으면 `npm run stamp`로 주소의 내용 지문을 새로 붙인 뒤 올립니다. 분류 규칙만 고쳤으면 `npm run build`, 규칙 시험은 `npm test`입니다.
 
 갱신한 `data/`를 커밋해 `main`에 푸시하면 웹 주소에도 반영됩니다.
 

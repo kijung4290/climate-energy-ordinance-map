@@ -41,7 +41,7 @@ const loading = {};
 function detail(sido) {
   const i = D.sidos.indexOf(sido);
   return loading[i] ??= new Promise((ok, no) => {
-    const s = document.createElement('script'); s.src = `data/d${i}.js`;
+    const s = document.createElement('script'); s.src = `data/d${i}.js?v=${encodeURIComponent(D.at)}`;   // 목록과 같은 때 만든 조문을 받는다
     s.onload = ok; s.onerror = () => { delete loading[i]; no(new Error('조문 자료를 불러오지 못했습니다.')); };
     document.head.append(s);
   });
