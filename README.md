@@ -41,7 +41,7 @@ npm run update
 powershell -ExecutionPolicy Bypass -File tools\schedule.ps1
 ```
 
-해마다 6월 28일과 12월 28일 오전 10시에 `tools/auto-update.mjs`가 조례를 받고, 시험을 통과하면 푸시합니다. PC가 꺼져 있었으면 켠 뒤에 실행합니다. 실패하면 올리지 않고 알림 창으로 알리며, 기록은 `.cache/auto-update.log`에 남습니다. 해제할 때는 뒤에 `-Remove`를 붙입니다.
+해마다 6월과 12월의 28·29·30일 오전 10시에 `tools/auto-update.mjs`를 창 없이 실행합니다. 조례를 받고 시험을 통과하면 푸시합니다. 28일에 끝났으면 나머지 이틀은 건너뛰고, PC가 꺼져 있었으면 켠 뒤에 실행합니다. 실패하면 올리지 않고 알림 창으로 알리며, 기록은 `.cache/auto-update.log`에 남습니다. 해제할 때는 뒤에 `-Remove`를 붙입니다.
 
 ## 알아 둘 점
 

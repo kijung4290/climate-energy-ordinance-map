@@ -1,5 +1,6 @@
 // 6개월마다 Windows 작업 스케줄러가 실행한다. 조례를 다시 받아 시험을 통과하면 main에 푸시해 웹에 반영한다.
 // 한 단계라도 실패하면 올리지 않고 멈춘다. 결과는 .cache/auto-update.log와 알림 창으로 알린다.
+//   --now  최근에 갱신했어도 건너뛰지 않는다
 //   --dry  받기·시험까지만 하고 커밋·푸시와 알림 창은 하지 않는다
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,16 +17,23 @@ const notify = m => {
   const ps = `(New-Object -ComObject WScript.Shell).Popup('${m.replace(/'/g, "''").replace(/\s+/g, ' ')}', 0, '기후·에너지 조례 지도', 64)`;
   spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 };
-const load = () => {
-  const w = {}; new Function('window', fs.readFileSync(path.join(ROOT, 'data/index.js'), 'utf8'))(w);
-  return new Set(w.ORD.items.map(i => i.s));
-};
+const index = () => { const w = {}; new Function('window', fs.readFileSync(path.join(ROOT, 'data/index.js'), 'utf8'))(w); return w.ORD; };
+const load = () => new Set(index().items.map(i => i.s));
+
+// 사흘 연속 예약해 두었으므로, 이미 갱신했으면 조용히 끝낸다.
+const days = Math.floor((Date.now() - new Date(index().at)) / 864e5);
+if (!DRY && !process.argv.includes('--now') && days < 30) { log(`${days}일 전에 갱신해서 건너뜁니다.`); process.exit(0); }
 
 let step = '준비';
 try {
+  // 지난 실행이 중간에 끊겼으면(전원 꺼짐 등) 기록해 둔다.
+  const lines = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n') : [];
+  if (/시작$/.test(lines.at(-1) ?? '')) log('지난 실행이 끝나기 전에 끊겼습니다. 다시 시도합니다.');
   log(DRY ? '시험 실행 시작' : '자동 갱신 시작');
   if (!DRY) {
     if (git('branch', '--show-current') !== 'main') throw new Error('main 브랜치가 아닙니다.');
+    // 지난번에 끊기며 남은 자료는 되돌린다. 자료는 언제든 다시 만들 수 있다.
+    git('checkout', '--', 'data');
     // 작업 중이던 수정이 자동 갱신에 섞여 공개되지 않게 한다.
     if (git('status', '--porcelain')) throw new Error('저장하지 않은 수정이 있어 갱신하지 않았습니다.');
     step = '원격 저장소와 맞추기'; git('pull', '--ff-only', '-q');
