@@ -30,7 +30,7 @@ try {
     if (git('status', '--porcelain')) throw new Error('저장하지 않은 수정이 있어 갱신하지 않았습니다.');
     step = '원격 저장소와 맞추기'; git('pull', '--ff-only', '-q');
   }
-  step = '분류 규칙 시험'; node('--test', 'tests/classify.test.mjs');
+  step = '분류 규칙 시험'; node('--test', 'tests/classify.test.mjs', 'tests/diff.test.mjs');
   const before = load();
   step = '조례 받기'; log(node('tools/collect.mjs').split('\n').filter(l => /새로 받음|건너뜀/.test(l)).join(' / '));
   step = '자료 만들기'; log(node('tools/build.mjs').split('\n')[0]);

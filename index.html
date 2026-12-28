@@ -20,7 +20,8 @@
     <a data-view="map" href="#v=map">지역별 현황</a>
     <a data-view="trend" href="#v=trend">변화 추이</a>
     <a data-view="list" href="#v=list">조례 찾기</a>
-    <a data-view="compare" href="#v=compare">비교 <b id="cmpCount" hidden></b></a>
+    <a data-view="peers" href="#v=peers">비슷한 지역</a>
+    <a data-view="compare" href="#v=compare">조례 비교 <b id="cmpCount" hidden></b></a>
   </nav>
 </header>
 <div class="topics" role="group" aria-label="주제" id="topics"></div>
@@ -28,6 +29,7 @@
 <footer id="foot"></footer>
 <dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+<section id="print" aria-hidden="true"></section>
 <script src="data/index.js"></script>
 <script src="app.js"></script>
 </body>

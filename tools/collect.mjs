@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as law from './law.mjs';
 import { analyze } from './classify.mjs';
+import { windowStart, baseVersion } from './diff.mjs';
+import { population } from './population.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const C = p => path.join(ROOT, '.cache', p);
@@ -37,7 +39,10 @@ for (const [mode, list] of [['name', NAME_QUERIES], ['article', ARTICLE_QUERIES]
   }
 }
 const list = [...found.values()];
-write(C('found.json'), { at: new Date().toISOString(), list });
+const at = new Date().toISOString();
+const last = fs.existsSync(path.join(ROOT, 'data/index.js')) ? fs.readFileSync(path.join(ROOT, 'data/index.js'), 'utf8').match(/"at":"([^"]+)"/)?.[1] : '';
+const since = windowStart(at, last);
+write(C('found.json'), { at, since, list });
 
 // 법령정보센터에서 열리지 않는 조례가 가끔 있다. 몇 건은 건너뛰고 다음 갱신 때 다시 받되, 많으면 장애로 보고 멈춘다.
 const MAX_SKIP = 10, skipped = [];
@@ -56,5 +61,16 @@ await download('body', list, law.body);
 // 이력은 주제에 맞는 조례만 받는다.
 const relevant = list.filter(r => fs.existsSync(C(`body/${r.seq}.json`)) && analyze(read(C(`body/${r.seq}.json`))));
 await download('hist', relevant, law.history);
+
+// 최근 여섯 달 안에 바뀐 조례는 그 전 판도 받아 조문을 비교한다.
+const hist = r => read(C(`hist/${r.seq}.json`));
+const olds = relevant.filter(r => fs.existsSync(C(`hist/${r.seq}.json`))).filter(r => hist(r).some(h => h.promulgated >= since)).map(r => baseVersion(hist(r), since)).filter(Boolean);
+// 현재 판의 조문이 원본에서 비어 있는 조례는 바로 전 판으로 대신한다.
+for (const r of relevant) if (fs.existsSync(C(`hist/${r.seq}.json`)) && !read(C(`body/${r.seq}.json`)).articles.length) olds.push(...hist(r).filter(h => h.seq !== r.seq).slice(0, 1));
+console.log(`${since} 이후 바뀐 조례의 이전 판`);
+await download('body', olds, law.body);
+
+// 인구는 비슷한 지역을 고르는 데만 쓰므로, 받지 못하면 지난번 자료를 그대로 쓴다.
+try { const p = await population(); write(C('population.json'), p); console.log(`인구 ${p.month} 기준 ${p.rows.length}줄 새로 받음`); } catch (e) { console.log('인구 자료는 건너뜀:', e.message); }
 if (skipped.length) console.log('열리지 않아 건너뜀:', skipped.join(', '));
 console.log('수집 끝');

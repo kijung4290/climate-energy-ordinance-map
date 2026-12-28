@@ -33,13 +33,15 @@ const SHARED_POWER = /(임대|저소득|수급).*전기\s*(요금|료)/;
 const FACILITY = /보육|어린이|아동|경로당|회관|공동\s*(주거|생활)|노인\s*여가|시설\s*(설치|운영|관리)/;
 // '노인복지시설 운영비 및 냉난방비'처럼 시설에 주는 돈은 뺀다. 같은 줄에 취약계층이 있으면 센다.
 // 긴급복지지원 조례의 '전기요금 체납'은 위기 사유일 뿐 지원 내용이 아니다.
-const householdCost = l => HEAT_COST.test(l) && !/체납|미납|단전/.test(l) && (POOR.test(l) || !/운영|시설|경로당|회관|부식비|사용료|공과금/.test(l));
+// 한 줄에 '1. 노인복지시설 가. 운영비, 냉난방비 나. …'처럼 여러 항목이 붙어 오므로 항목마다 따로 본다.
+const parts = l => l.split(/(?=(?:^|\s)(?:\d+|[가-하])\s*\.\s*(?=[^\d\s]))/);
+const householdCost = l => parts(l).some(p => HEAT_COST.test(p) && !/체납|미납|단전|쉼터/.test(p) && (POOR.test(p) || !/운영|시설|경로당|회관|부식비|사용료|공과금/.test(p)));
 export function articleTopics(article, name = '') {
   // 「○○시 에너지 복지 조례」처럼 다른 법규 이름을 인용한 부분은 지우고 본다.
   const s = norm(article.label + ' ' + article.lines.join(' ')).replace(/「[^」]*」/g, '');
   const t = [];
   if (ENERGY_POOR.test(s) || POOR.test(s) && !FACILITY.test(norm(name)) && !/쉼터/.test(article.label) && article.lines.some(l => householdCost(norm(l)))) t.push('energy');
-  if (!t.length && SHARED_POWER.test(norm(name)) && /전기\s*(요금|료)|지원/.test(s)) t.push('energy');
+  if (!t.length && SHARED_POWER.test(norm(name)) && /전기\s*(요금|료)/.test(s) && /지원\s*(대상|내용|범위|사항|기준|할\s*수|한다|하여야)/.test(s) && !/준용|감독|청구|신청|준수|변경/.test(article.label)) t.push('energy');
   if (CLIMATE_POOR.test(s)) t.push('vulnerable');
   return t;
 }
@@ -50,7 +52,7 @@ export const FEATURES = {
   plan: ['계획 수립', /(계획|대책)[^.]{0,30}(수립|세워)/],
   cost: ['냉난방비·에너지 비용', /(냉|난)방비|전기\s*요금|연료비|에너지\s*(비용|요금)|(?<!무)연탄|바우처|에너지\s*이용권|난방유/],
   goods: ['냉난방 기기·물품', /(냉방|난방|냉·난방|냉난방|방한|폭염|한파)[^.]{0,8}(기기|기구|용품|물품|장비)|선풍기|에어컨|보일러|(물품|용품)[^.]{0,8}(지원|지급|보급)/],
-  housing: ['주택 효율 개선', /에너지\s*효율|단열|집수리|주택\s*개량|그린\s*리모델링|쿨\s*루프|차열|주거\s*환경\s*개선|창호/],
+  housing: ['주거환경·단열 개선', /에너지\s*효율|단열|집수리|주택\s*개량|그린\s*리모델링|쿨\s*루프|차열|주거\s*환경\s*개선|창호/],
   shelter: ['쉼터·저감시설', /쉼터|저감\s*시설|그늘막|대피소/],
   care: ['안부 확인·건강관리', /안부|방문\s*건강|건강\s*관리|돌봄|재난\s*도우미|건강\s*피해|온열\s*질환|한랭\s*질환/],
   insurance: ['기후보험', /기후\s*보험|(온열|한랭)\s*질환[^.]{0,30}보험/],
@@ -78,22 +80,67 @@ export function insertedAt(article) {
   return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
 }
 
+// 조문을 항(①②…) 단위로 묶는다. 호(1. 2.)와 목(가. 나.)은 앞의 항에 딸린 것으로 본다.
+export function clauses(article) {
+  const out = [];
+  for (const l of article.lines.map(l => norm(l).replace(/「[^」]*」/g, '').replace(/<[^>]*>/g, ''))) {
+    const item = /^\s*(\d+|[가-하])\s*\./.test(l);
+    // 한 줄에 여러 항이 붙어 온 경우도 나눈다.
+    for (const [k, p] of l.split(/(?=[①-⑳])/).entries()) if (p.trim()) { if (item && !k && out.length) out.at(-1).items.push(p); else out.push({ lead: p, items: [] }); }
+  }
+  return out;
+}
+// 책무·계획·센터 업무처럼 지원을 약속하지 않는 조문
+const TALK = /책무|계획|대책|백서|위원회|협의회|협의체|센터|재단|공사|회사|교육|홍보|포상|평가|보고|지표|성과|검토\s*사항|협력\s*강화|사후\s*관리|참여형|특성화\s*마을|소득\s*마을|정의로운\s*전환|\(기능\)/;
+const PAY = /지원|보조|지급|보급|제공|추진|시행|실시|설치|지정|사용|용도|세출|운영/;
+// 실제로 돈·물품·서비스를 줄 근거가 되는 항인지 본다. '노력하여야 한다'와 '계획에 포함한다'는 아니다.
+const pays = c => {
+  const lead = c.lead;
+  if (/(위원회|센터|공사|재단)(는|은)\s/.test(lead) || /실태\s*조사[^.]{0,30}(실시|하여야|해야|할\s*수)/.test(lead) && !/지원할\s*수/.test(lead)) return false;
+  if (!PAY.test(lead) && !(c.items.length && /사업|각\s*호/.test(lead))) return false;
+  if (/노력\s*(하여야|해야|한다|하고)/.test(lead) && !/지원할\s*수|지원하여야|지원해야/.test(lead)) return false;
+  return !/(계획|대책|시책|방안|목표)(에는|에|을|를|은|는|이|의)?[^.]{0,30}(수립|포함|마련|강구|반영|세워)/.test(lead) && !/(심의|자문|조사)(·[가-힣]+)?(하기|한다|할)/.test(lead);
+};
+export const aids = article => (TALK.test(article.label.replace(/제\d+조(의\d+)?/, '')) && !/지원\s*사업|(취약|소외|빈곤)[가-힣]*\s*(등에\s*대한\s*)?(지원|보호)/.test(article.label) ? [] : clauses(article).filter(pays));
+
+// 무엇을 주는지: 냉난방비, 물품처럼 조문에 적힌 지원 항목
+export const GIFTS = { cost: '냉난방비·에너지 비용', shared: '임대주택 공동전기료', goods: '냉난방 기기·물품', housing: '주거환경·단열 개선', shelter: '쉼터·저감시설', care: '안부 확인·건강관리', insurance: '기후보험' };
+// 임대주택 복도등·보안등 요금(공동전기료)은 가구의 냉난방비와 섞지 않는다.
+const COMMON_POWER = /공동\s*전기\s*(요금|료)/g;
+const gifts = (cs, shared) => Object.keys(GIFTS).filter(k => cs.some(c => {
+  const t = c.lead + ' ' + c.items.join(' ');
+  if (k === 'shared') return shared || new RegExp(COMMON_POWER).test(t);
+  // 쉼터 운영에 드는 냉난방비와 거리에 두는 쿨루프·저감시설은 가구 지원으로 세지 않는다.
+  if (k === 'cost') return !shared && !/쉼터|복지시설|경로당/.test(c.lead) && [c.lead, ...c.items].some(l => householdCost(l.replace(COMMON_POWER, '')));
+  if (k === 'housing') return !/저감\s*시설|쉼터/.test(c.lead) && FEATURES.housing[1].test(t);
+  return FEATURES[k][1].test(t);
+}));
+
 export function analyze(doc) {
   const dedicated = nameTopics(doc.name);
   const hits = doc.articles.map(a => ({ a, topics: /\(목적\)/.test(a.label) ? [] : articleTopics(a, doc.name) }));
-  const topics = {};
+  const topics = {}, gives = {};
   for (const t of dedicated) topics[t] = 'own';
   // 에너지·기후와 무관한 조례의 책무 조문에 '에너지 복지 증진'이라고만 적힌 것은 선언으로 보고 뺀다.
   const related = /에너지|기후|탄소|녹색|폭염|한파|재난/.test(doc.name);
   const declared = h => !related && (/책무/.test(h.a.label) || /행정기구|기금\s*관리/.test(doc.name)) || /가로등|보안등|조명/.test(doc.name);
-  for (const h of hits) if (!declared(h) && !PREAMBLE.test(norm(h.a.label))) for (const t of h.topics) topics[t] ??= 'clause';
+  const shared = SHARED_POWER.test(norm(doc.name));
+  for (const h of hits) if (!declared(h) && !PREAMBLE.test(norm(h.a.label))) for (const t of h.topics) {
+    if (topics[t] === 'own') continue;
+    // 그 주제를 말하는 항 가운데 실제로 주는 항이 있으면 'aid', 낱말만 나오면 'word'
+    const given = aids(h.a).filter(c => shared || articleTopics({ label: h.a.label, lines: [c.lead, ...c.items] }, doc.name).includes(t));
+    h.aid = given.length > 0;
+    if (h.aid) gives[t] = [...new Set([...(gives[t] ?? []), ...gifts(given, shared)])];
+    topics[t] = h.aid || topics[t] === 'aid' ? 'aid' : 'word';
+  }
+  for (const t of dedicated) if (t === 'energy' || t === 'vulnerable') gives[t] = gifts(doc.articles.filter(a => !PREAMBLE.test(norm(a.label))).flatMap(aids), shared);
   for (const h of hits) h.topics = h.topics.filter(t => topics[t]);
   if (!Object.keys(topics).length) return null;
   // 취약계층 전용 조례면 조문 전체를, 아니면 관련 조문만 살핀다.
   const whole = dedicated.includes('energy') || dedicated.includes('vulnerable');
   const scope = whole ? doc.articles : hits.filter(h => h.topics.length).map(h => h.a);
   return {
-    topics, features: Object.keys(FEATURES).filter(k => scope.some(a => articleFeatures(a).includes(k))),
-    may: discretionary(scope), key: hits.map((h, i) => ({ i, topics: h.topics, inserted: insertedAt(h.a) })).filter(h => h.topics.length),
+    topics, gives, features: Object.keys(FEATURES).filter(k => scope.some(a => articleFeatures(a).includes(k))),
+    may: discretionary(scope), key: hits.map((h, i) => ({ i, topics: h.topics, aid: !!h.aid, inserted: insertedAt(h.a) })).filter(h => h.topics.length),
   };
 }

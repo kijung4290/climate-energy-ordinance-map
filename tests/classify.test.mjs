@@ -22,7 +22,7 @@ test('시설 운영비와 인용한 조례 이름은 세지 않는다', () => {
   assert.deepEqual(articleTopics(art('제6조(위원회)', '「부산광역시 에너지 복지 조례」 제7조의 사항을 심의한다.')), []);
 });
 test('임대주택 공동전기료는 일부로 넣고, 노인시설 운영비와 가로등은 뺀다', () => {
-  assert.deepEqual(analyze({ name: '목포시 영구임대아파트 단지 내 공동전기요금 지원 조례', articles: [art('제1조(목적)', '이 조례는'), art('제4조(지원범위)', '매월 부과되는 공동전기요금을 지원한다.')] }).topics, { energy: 'clause' });
+  assert.deepEqual(analyze({ name: '목포시 영구임대아파트 단지 내 공동전기요금 지원 조례', articles: [art('제1조(목적)', '이 조례는'), art('제4조(지원범위)', '매월 부과되는 공동전기요금을 지원한다.')] }).gives, { energy: ['shared'] });
   assert.deepEqual(nameTopics('영주시 수급자 거주 공동주택 공동전기요금 지원 조례'), []);
   assert.deepEqual(nameTopics('세종특별자치시 장애인 차량 연료비 지원에 관한 조례'), []);
   assert.deepEqual(nameTopics('목포시 공동주택 보안등 전기요금 지원 조례'), []);
@@ -42,7 +42,7 @@ test('정의·신설일·지원 내용을 읽는다', () => {
 });
 test('기본조례 안의 취약계층 조항은 조항으로 표시한다', () => {
   const r = analyze({ name: '거창군 기후위기 대응을 위한 탄소중립ㆍ녹색성장 기본 조례', articles: [art('제1조(목적)', '이 조례는'), art('제26조(기후위기 취약계층 보호)', '군수는 기후위기 취약계층이 건강한 삶을 영위할 수 있도록 노력해야 한다.')] });
-  assert.deepEqual(r.topics, { climate: 'own', vulnerable: 'clause' });
+  assert.deepEqual(r.topics, { climate: 'own', vulnerable: 'word' });
   assert.equal(r.key[0].i, 1);
 });
 test('전기요금 체납은 위기 사유이지 지원 내용이 아니다', () => {
@@ -52,4 +52,24 @@ test('목적·정의에만 나온 낱말은 조항으로 세지 않는다', () =
   const r = analyze({ name: '제주특별자치도 에너지 기본 조례', articles: [art('제1조(목적)', '에너지 복지증진에 기여함을 목적으로 한다.')] });
   assert.deepEqual(r.topics, { general: 'own' });
   assert.equal(r.key.length, 0);
+});
+test('실제로 주는 조항(aid)과 언급만 있는 조항(word)을 나눈다', () => {
+  const of = (label, ...lines) => analyze({ name: '○○시 에너지 기본 조례', articles: [art(label, ...lines)] });
+  const aid = of('제19조(행ㆍ재정지원 등)', '시장은 다음 각 호의 사업에 예산의 범위에서 지원할 수 있다.', '1. 에너지 빈곤층에 대한 에너지 복지 사업', '2. 냉ㆍ난방비 지원');
+  assert.equal(aid.topics.energy, 'aid'); assert.deepEqual(aid.gives.energy, ['cost']);
+  assert.equal(of('제5조(지역에너지 계획)', '① 시장은 계획을 수립ㆍ시행하여야 한다.', '1. 에너지 빈곤층 지원에 관한 사항').topics.energy, 'word');
+  assert.equal(of('제3조(시장의 책무)', '시장은 에너지 빈곤층을 지원하여야 한다.').topics.energy, 'word');
+  assert.equal(of('제8조(실태조사)', '시장은 에너지 취약계층 실태조사를 실시할 수 있다.').topics.energy, 'word');
+  assert.equal(of('제9조(취약계층)', '시장은 에너지 취약계층을 지원하도록 노력하여야 한다.').topics.energy, 'word');
+  assert.equal(of('제10조(기금의 용도)', '기금은 다음 각 호의 용도에 사용한다.', '1. 저소득층 에너지복지 사업').topics.energy, 'aid');
+});
+test('한 조문 안에서도 항마다 따로 본다', () => {
+  const r = analyze({ name: '○○시 탄소중립 기본 조례', articles: [art('제20조(기후위기 취약계층 실태조사 및 지원)', '① 시장은 기후위기 취약계층 실태조사를 실시할 수 있다. ② 시장은 기후위기 취약계층에게 냉방용품을 지원할 수 있다.')] });
+  assert.equal(r.topics.vulnerable, 'aid'); assert.deepEqual(r.gives.vulnerable, ['goods']);
+});
+test('쉼터 냉난방비와 저감시설 쿨루프는 가구 지원 항목으로 세지 않는다', () => {
+  const g = (...lines) => analyze({ name: '○○시 폭염 피해 예방 조례', articles: [art('제6조(폭염 피해 예방 사업)', ...lines)] }).gives.vulnerable;
+  assert.deepEqual(g('시장은 무더위쉼터의 냉난방비를 지원할 수 있다.'), ['shelter']);
+  assert.deepEqual(g('시장은 다음 각 호의 폭염저감시설을 설치할 수 있다.', '1. 쿨루프 등 열 차단 시설'), ['shelter']);
+  assert.deepEqual(g('시장은 폭염 취약계층에게 다음 각 호의 사항을 지원할 수 있다.', '1. 냉방기 전기요금', '2. 지붕 차열 도장'), ['cost', 'housing']);
 });

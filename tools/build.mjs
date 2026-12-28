@@ -1,11 +1,13 @@
 // 2단계: .cache/의 원자료를 분류해 화면이 읽는 data/*.js로 만든다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { analyze, TOPICS, FEATURES } from './classify.mjs';
+import { analyze, articleTopics, TOPICS, FEATURES, GIFTS } from './classify.mjs';
+import { compare, baseVersion } from './diff.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
 
+const exists = p => fs.existsSync(path.join(ROOT, p));
 const found = read('.cache/found.json');
 const MERGED = { '(구)광주광역시': '전남광주통합특별시', '(구)전라남도': '전남광주통합특별시' };
 const sidos = read('.cache/regions.json').filter(s => !s.name.startsWith('(구)') && !s.name.includes('연합'));
@@ -15,6 +17,10 @@ for (const s of sidos) {
   if (s.name.startsWith('제주')) continue;   // 제주시·서귀포시는 조례를 만들 수 없는 행정시다
   for (const c of s.children) units.push({ id: c.code, sido: s.name, name: c.name });
 }
+// 인구와 65세 이상 인구 (행정안전부 주민등록 인구통계)
+const pop = exists('.cache/population.json') ? read('.cache/population.json') : { month: '', rows: [] };
+const people = new Map(pop.rows.map(r => [r.name, r]));
+for (const u of units) { const r = people.get((u.sido + ' ' + u.name).trim()); if (r) { u.p = r.people; u.q = r.old; } }
 const byName = new Map(units.map(u => [(u.sido + ' ' + u.name).trim(), u]));
 
 // 2026년 7월 행정구역 개편으로 새로 출범한 지자체. 첫 1년의 '제정'은 옛 조례를 다시 만든 것이 섞여 추이에서 뺀다.
@@ -31,6 +37,12 @@ for (const { seq, org: listed } of found.list) {
   const area = doc.dept.match(/^(.*?)\)\s*,\s*(0\d+)$/);   // 전화번호가 '055)940-0000' 꼴이면 지역번호가 부서 쪽에 붙어 온다
   if (area) [doc.dept, doc.tel] = [area[1], `${area[2]}-${doc.tel}`];
   if (/교육청|교육감/.test(doc.org)) { dropped.edu++; continue; }
+  // 원본에 현재 판 조문이 비어 있으면 바로 전 판의 조문을 대신 쓰고 화면에 밝힌다.
+  let stand;
+  if (!doc.articles.length && exists(`.cache/hist/${seq}.json`)) {
+    stand = read(`.cache/hist/${seq}.json`).find(h => h.seq !== seq && exists(`.cache/body/${h.seq}.json`) && read(`.cache/body/${h.seq}.json`).articles.length);
+    if (stand) doc.articles = read(`.cache/body/${stand.seq}.json`).articles;
+  }
   const r = analyze(doc);
   if (!r) { dropped.off++; continue; }
   const old = Object.keys(MERGED).find(k => doc.org.startsWith(k));
@@ -45,7 +57,7 @@ for (const { seq, org: listed } of found.list) {
   const hist = read(`.cache/hist/${seq}.json`).filter(h => h.promulgated).sort((a, b) => a.promulgated < b.promulgated ? -1 : 1);
   const first = hist[0];
   const item = {
-    s: seq, n: doc.name, u: legacy ? '' : unit.id, o: doc.org, sd: sido, t: r.topics, f: r.features, b: +r.may,
+    s: seq, n: doc.name, u: legacy ? '' : unit.id, o: doc.org, sd: sido, t: r.topics, g: r.gives, f: r.features, b: +r.may,
     p: doc.promulgated, e: doc.enforced, k: doc.kind, c: hist.length,
     y: hist.filter(h => !/제정/.test(h.kind)).map(h => +h.promulgated.slice(0, 4)),
     a: first && /제정/.test(first.kind) ? first.promulgated : '',   // 첫 기록이 제정이 아니면 제정일을 모른다
@@ -55,10 +67,25 @@ for (const { seq, org: listed } of found.list) {
   if (ins) item.i = ins;
   if (legacy) item.l = 1;
   else if (item.a >= REORG[0] && item.a <= REORG[1] && reborn(unit)) item.r = 1;
+  // 최근 여섯 달 사이 달라진 점: n=새로 생김, 숫자=고친·새·없앤 조문 수, k=주제와 관련된 조문이 바뀜
+  let was;
+  if (doc.promulgated >= found.since && !stand) {
+    const base = baseVersion(hist, found.since);
+    if (!base) item.v = { n: 1 };
+    else if (exists(`.cache/body/${base.seq}.json`)) {
+      const before = read(`.cache/body/${base.seq}.json`), { changes, names } = compare(before, doc);
+      const own = r.topics.energy === 'own' || r.topics.vulnerable === 'own', at = i => r.key.some(k => k.i === i);
+      const hot = c => own || (c.i !== undefined && at(c.i)) || (c.label && articleTopics(c, doc.name).some(t => t in r.topics));
+      const num = t => changes.filter(c => c.type === t).length;
+      item.v = { e: num('edit'), a: num('add'), c: num('cut'), k: +changes.some(hot), m: names };
+      was = { p: base.promulgated, s: base.seq, x: changes.map(c => [c.type, c.i ?? -1, c.label ?? '', c.lines ?? [], +hot(c)]) };
+    }
+  }
   items.push(item);
   details[seq] = {
-    d: doc.dept, tel: doc.tel, h: hist.map(h => [h.promulgated, h.kind, h.seq]),
-    x: doc.articles.map((a, i) => [a.label, a.lines, r.key.find(k => k.i === i)?.topics ?? []]),
+    ...(was && { w: was }),
+    ...(stand && { z: stand.promulgated }), d: doc.dept, tel: doc.tel, h: hist.map(h => [h.promulgated, h.kind, h.seq]),
+    x: doc.articles.map((a, i) => [a.label, a.lines, r.key.find(k => k.i === i)?.topics ?? [], ...(r.key.find(k => k.i === i)?.aid ? [1] : [])]),
   };
 }
 items.sort((a, b) => a.p < b.p ? 1 : -1);
@@ -71,7 +98,7 @@ if (fs.existsSync(out) && !process.argv.includes('--force')) {
 }
 fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
 fs.writeFileSync(out, 'window.ORD=' + JSON.stringify({
-  at: found.at, topics: TOPICS, features: Object.fromEntries(Object.entries(FEATURES).map(([k, v]) => [k, v[0]])),
+  at: found.at, since: found.since, month: pop.month, topics: TOPICS, features: Object.fromEntries(Object.entries(FEATURES).map(([k, v]) => [k, v[0]])), gifts: GIFTS,
   sidos: sidos.map(s => s.name), units, items,
 }) + ';\n');
 
@@ -82,5 +109,8 @@ sidos.forEach((s, i) => fs.writeFileSync(path.join(ROOT, `data/d${i}.js`), `wind
 
 const cnt = (t, lv) => items.filter(i => i.t[t] === lv).length;
 console.log(`지자체 ${units.length}곳, 조례 ${items.length}개 (제외: 교육청 ${dropped.edu}, 주제 무관 ${dropped.off})`);
-for (const t in TOPICS) console.log(`  ${TOPICS[t]}: 전용 ${cnt(t, 'own')}, 조항 ${cnt(t, 'clause')}`);
+for (const t in TOPICS) console.log(`  ${TOPICS[t]}: 전용 ${cnt(t, 'own')}, 지원 조항 ${cnt(t, 'aid')}, 언급만 ${cnt(t, 'word')}`);
+const changed = items.filter(i => i.v);
+console.log(`${found.since} 이후: 새로 생김 ${changed.filter(i => i.v.n).length}, 개정 ${changed.filter(i => !i.v.n).length} (관련 조문이 바뀐 것 ${changed.filter(i => i.v.k).length})`);
+if (units.some(u => !u.p)) console.log('인구를 못 찾은 지자체:', units.filter(u => !u.p).map(u => u.sido + ' ' + u.name).join(', '));
 console.log('현재 지자체에 못 맞춘 기관:', Object.fromEntries(Object.entries(unmatched).map(([k, v]) => [k, v.length])));
