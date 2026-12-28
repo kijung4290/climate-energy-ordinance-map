@@ -1,0 +1,12 @@
+{
+  "name": "climate-energy-ordinance-map",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "전국 지자체의 취약계층 에너지 지원·기후위기 조례를 비교하는 웹앱",
+  "scripts": {
+    "update": "node tools/collect.mjs && node tools/build.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/classify.test.mjs"
+  }
+}

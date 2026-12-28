@@ -1,0 +1,84 @@
+// 2단계: .cache/의 원자료를 분류해 화면이 읽는 data/*.js로 만든다.
+import fs from 'node:fs';
+import path from 'node:path';
+import { analyze, TOPICS, FEATURES } from './classify.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const read = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
+
+const found = read('.cache/found.json');
+const MERGED = { '(구)광주광역시': '전남광주통합특별시', '(구)전라남도': '전남광주통합특별시' };
+const sidos = read('.cache/regions.json').filter(s => !s.name.startsWith('(구)') && !s.name.includes('연합'));
+const units = [];
+for (const s of sidos) {
+  units.push({ id: s.code, sido: s.name, name: '' });
+  if (s.name.startsWith('제주')) continue;   // 제주시·서귀포시는 조례를 만들 수 없는 행정시다
+  for (const c of s.children) units.push({ id: c.code, sido: s.name, name: c.name });
+}
+const byName = new Map(units.map(u => [(u.sido + ' ' + u.name).trim(), u]));
+
+// 2026년 7월 행정구역 개편으로 새로 출범한 지자체. 그 뒤의 '제정'은 옛 조례를 다시 만든 것이 섞여 추이에서 뺀다.
+const REORG = '2026-07-01', reborn = u => u.sido === '전남광주통합특별시' || (u.sido === '인천광역시' && ['검단구', '서해구', '영종구', '제물포구'].includes(u.name));
+const items = [], details = {}, dropped = { edu: 0, off: 0 }, unmatched = {};
+for (const { seq, org: listed } of found.list) {
+  const doc = read(`.cache/body/${seq}.json`);
+  const bare = doc.org.match(/^(.*?),\s*([\d-]*)$/);   // 부서 없이 전화번호만 붙은 기관 이름
+  if (bare) [, doc.org, doc.tel] = bare;
+  // 일부 옛 지자체 조례는 본문에 기관 이름이 없어 목록이나 조례 이름에서 가져온다.
+  doc.org ||= listed || (doc.name.match(/^(광주광역시|전라남도)/) ? '(구)' + doc.name.match(/^(광주광역시|전라남도)/)[1] : '');
+  if (!doc.name) { (unmatched['본문 없음'] ??= []).push(seq); continue; }
+  const area = doc.dept.match(/^(.*?)\)\s*,\s*(0\d+)$/);   // 전화번호가 '055)940-0000' 꼴이면 지역번호가 부서 쪽에 붙어 온다
+  if (area) [doc.dept, doc.tel] = [area[1], `${area[2]}-${doc.tel}`];
+  if (/교육청|교육감/.test(doc.org)) { dropped.edu++; continue; }
+  const r = analyze(doc);
+  if (!r) { dropped.off++; continue; }
+  const old = Object.keys(MERGED).find(k => doc.org.startsWith(k));
+  const org = old ? doc.org.replace(old, MERGED[old]) : doc.org;
+  const unit = byName.get(org);
+  const sido = unit?.sido ?? sidos.find(s => org.startsWith(s.name))?.name;
+  // 통합·폐지된 지자체의 조례는 현재 지자체 현황에 넣지 않고 '옛 지자체'로만 보여 준다.
+  const legacy = !!old || !unit;
+  if (!sido) { (unmatched[doc.org] ??= []).push(seq); continue; }
+  if (!unit) (unmatched[doc.org] ??= []).push(seq);
+  const hist = read(`.cache/hist/${seq}.json`).filter(h => h.promulgated).sort((a, b) => a.promulgated < b.promulgated ? -1 : 1);
+  const first = hist[0];
+  const item = {
+    s: seq, n: doc.name, u: legacy ? '' : unit.id, o: doc.org, sd: sido, t: r.topics, f: r.features, b: +r.may,
+    p: doc.promulgated, e: doc.enforced, k: doc.kind, c: hist.length,
+    y: hist.filter(h => !/제정/.test(h.kind)).map(h => +h.promulgated.slice(0, 4)),
+    a: first && /제정/.test(first.kind) ? first.promulgated : '',   // 첫 기록이 제정이 아니면 제정일을 모른다
+  };
+  // 조항형은 (조신설 날짜) 표시가 있을 때만 생긴 때를 안다.
+  const ins = r.key.map(k => k.inserted).filter(Boolean).sort()[0];
+  if (ins) item.i = ins;
+  if (legacy) item.l = 1;
+  else if (item.a >= REORG && reborn(unit)) item.r = 1;
+  items.push(item);
+  details[seq] = {
+    d: doc.dept, tel: doc.tel, h: hist.map(h => [h.promulgated, h.kind, h.seq]),
+    x: doc.articles.map((a, i) => [a.label, a.lines, r.key.find(k => k.i === i)?.topics ?? []]),
+  };
+}
+items.sort((a, b) => a.p < b.p ? 1 : -1);
+
+// 화면 구조가 바뀌어 자료가 갑자기 줄었으면 덮어쓰지 않는다.
+const out = path.join(ROOT, 'data/index.js');
+if (fs.existsSync(out) && !process.argv.includes('--force')) {
+  const prev = JSON.parse(fs.readFileSync(out, 'utf8').replace(/^window\.\w+=/, '').replace(/;\s*$/, '')).items.length;
+  if (items.length < prev * 0.9) throw new Error(`조례가 ${prev}개에서 ${items.length}개로 크게 줄어 저장하지 않았습니다. 확인한 뒤 --force로 다시 실행하세요.`);
+}
+fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
+fs.writeFileSync(out, 'window.ORD=' + JSON.stringify({
+  at: found.at, topics: TOPICS, features: Object.fromEntries(Object.entries(FEATURES).map(([k, v]) => [k, v[0]])),
+  sidos: sidos.map(s => s.name), units, items,
+}) + ';\n');
+
+// 조문은 시도별로 나눠 필요할 때만 불러온다. <script>로 읽으므로 파일을 두 번 눌러 열어도 동작한다.
+const bySido = {};
+for (const it of items) (bySido[it.sd] ??= {})[it.s] = details[it.s];
+sidos.forEach((s, i) => fs.writeFileSync(path.join(ROOT, `data/d${i}.js`), `window.ORD_DETAIL=Object.assign(window.ORD_DETAIL||{},${JSON.stringify(bySido[s.name] ?? {})});\n`));
+
+const cnt = (t, lv) => items.filter(i => i.t[t] === lv).length;
+console.log(`지자체 ${units.length}곳, 조례 ${items.length}개 (제외: 교육청 ${dropped.edu}, 주제 무관 ${dropped.off})`);
+for (const t in TOPICS) console.log(`  ${TOPICS[t]}: 전용 ${cnt(t, 'own')}, 조항 ${cnt(t, 'clause')}`);
+console.log('현재 지자체에 못 맞춘 기관:', Object.fromEntries(Object.entries(unmatched).map(([k, v]) => [k, v.length])));
