@@ -13,6 +13,11 @@ const byUnit = new Map(D.units.map(u => [u.id, []]));
 for (const i of D.items) if (i.u) byUnit.get(i.u).push(i);
 const level = (id, t) => RANK[Math.max(0, ...byUnit.get(id).map(i => RANK.indexOf(i.t[t] || 'none')))];
 const deep = t => t === 'energy' || t === 'vulnerable';   // 지원의 구체성까지 나눠 보는 주제
+const GIFT_ICON = { cost: 'budget', shared: 'idea', goods: 'gift', housing: 'home', shelter: 'location', care: 'heart', insurance: 'approve' };
+const SIDO = { 서울특별시: '서울', 부산광역시: '부산', 대구광역시: '대구', 인천광역시: '인천', 대전광역시: '대전', 울산광역시: '울산', 세종특별자치시: '세종', 경기도: '경기', 강원특별자치도: '강원', 충청북도: '충북', 충청남도: '충남', 전북특별자치도: '전북', 전남광주통합특별시: '전남광주', 경상북도: '경북', 경상남도: '경남', 제주특별자치도: '제주' };
+const img = (n, cls = '') => `<img src="assets/${n}.svg" alt=""${cls && ` class="${cls}"`}>`;
+const wait = '<div class="dots" role="status" aria-label="조문을 불러오는 중입니다"><i></i><i></i><i></i></div>';
+const blank = (text, pose = 'park-9') => `<div class="blank">${img(pose)}<p>${text}</p></div>`;
 const pct = u => u.p ? (u.q / u.p * 100).toFixed(1) + '%' : '';
 const giftsOf = i => [...new Set(Object.values(i.g || {}).flat())];
 const short = n => n.length > 2 ? n.slice(0, -1) : n;
@@ -26,7 +31,8 @@ function readHash() {
   return { v: ['map', 'trend', 'list', 'peers', 'compare'].includes(p.get('v')) ? p.get('v') : 'map', t: D.topics[p.get('t')] ? p.get('t') : 'energy', r: unit.has(p.get('r')) ? p.get('r') : '', o: ord.has(p.get('o')) ? p.get('o') : '', p: unit.has(p.get('p')) ? p.get('p') : '' };
 }
 const link = c => '#' + new URLSearchParams(Object.entries({ ...S, ...c }).filter(([, v]) => v));
-const go = c => { location.hash = link(c); };
+// 화면 상태(S)는 hashchange 뒤에야 바뀌므로, 이동할 때는 지금 주소를 기준으로 삼는다.
+const go = c => { location.hash = '#' + new URLSearchParams(Object.entries({ ...readHash(), ...c }).filter(([, v]) => v)); };
 
 function toast(m) { const t = $('#toast'); t.hidePopover?.(); t.showPopover?.();   // 상세 창보다 위에 띄운다
   t.textContent = m; t.classList.add('on'); clearTimeout(toast.k); toast.k = setTimeout(() => { t.classList.remove('on'); t.hidePopover?.(); }, 2400); }
@@ -43,6 +49,8 @@ function detail(sido) {
 
 const row = (i, more = '') => `<li><button class="row" data-ord="${i.s}"><strong>${esc(i.n)}</strong><time>${dot(i.p)}</time>
   <small>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</small><small>${esc(i.k)}</small></button>${more}</li>`;
+// 목록에서 단계와 지원 항목을 바로 알아보게
+const brief = i => deep(S.t) ? `<p class="hint"><span class="badge ${i.t[S.t]}">${LEVEL[i.t[S.t]].replace(' 있음', '')}</span> ${i.g[S.t]?.length ? i.g[S.t].map(g => esc(D.gifts[g])).join(' · ') : ''}</p>` : '';
 // 최근 여섯 달 사이 달라진 점을 짧은 꼬리표로
 function vtags(i) {
   const v = i.v, n = v.e + v.a + v.c;
@@ -60,23 +68,50 @@ function findUnit(text) {
 }
 
 /* ── 지역별 현황 ── */
+// 주제마다 쓰는 단계와 이름. 취약계층 주제만 지원의 구체성까지 나눈다.
+const steps4 = t => deep(t)
+  ? [['own', '전용 조례', '이 주제만 다루는 조례'], ['aid', '지원 조항', t === 'energy' ? '다른 조례나 임대주택 공동전기료' : '다른 조례에 지원 근거가 있음'], ['word', '언급만', '계획·책무에 낱말만 나옴'], ['none', '찾지 못함', '관련 조례를 찾지 못함']]
+  : [['own', '조례 있음', '이 주제를 다루는 조례'], ['none', '찾지 못함', '관련 조례를 찾지 못함']];
+// 하나라도 빠졌으면 100%, 하나라도 있으면 0%로 반올림하지 않는다.
+const share = (n, all) => n && n < all ? Math.min(99, Math.max(1, Math.round(n / all * 100))) : n ? 100 : 0;
+// 한 줄짜리 100% 막대. 합계가 항상 전체와 같다.
+const stackBar = (t, count, all, who) => `<div class="track">${steps4(t).filter(([k]) => count[k]).map(([k, n]) => `<i class="${k}" style="width:calc(${count[k] / all * 100}% - 2px)" data-tip="${count[k]}곳|${esc(who)} ${n} (${share(count[k], all)}%)"></i>`).join('')}</div>`;
+const tally = (us, t) => { const c = { own: 0, aid: 0, word: 0, none: 0 }; for (const u of us) c[level(u.id, t)]++; return c; };
+
 function viewMap() {
-  const t = S.t, n = { own: 0, aid: 0, word: 0, none: 0 };
-  for (const u of D.units) n[level(u.id, t)]++;
-  const all = D.units.length;
+  const t = S.t, n = tally(D.units, t), all = D.units.length, L = steps4(t);
   const block = s => {
     const us = D.units.filter(u => u.sido === s), head = us.find(u => !u.name), kids = us.filter(u => u.name);
-    const have = kids.filter(u => ['own', 'aid'].includes(level(u.id, t))).length, l = level(head.id, t);
-    return `<section class="sido" style="grid-area:${AREA[s] || 'auto'}"><h2><button class="${l}" data-region="${head.id}" aria-label="${esc(s)} 본청, ${LEVEL[l]}">${esc(s)}</button>${kids.length ? `<span>${kids.length}곳 중 ${have}곳</span>` : ''}</h2>
-      ${kids.length ? `<div class="tiles">${kids.map(u => { const v = level(u.id, t); return `<button class="${v}" data-region="${u.id}" title="${esc(u.name)}: ${LEVEL[v]}" aria-label="${esc(u.name)}, ${LEVEL[v]}">${esc(short(u.name))}</button>`; }).join('')}</div>` : ''}</section>`;
+    const c = tally(kids, t), l = level(head.id, t);
+    return `<section class="sido" style="grid-area:${AREA[s] || 'auto'}"><h2><button class="${l}" data-region="${head.id}" data-tip="${esc(s)}|${LEVEL[l]}" aria-label="${esc(s)} 본청, ${LEVEL[l]}">${esc(s)}</button>${kids.length ? `<span>${kids.length}곳 중 ${c.own + c.aid}곳</span>` : ''}</h2>
+      ${kids.length ? `<div class="tiles">${kids.map(u => { const v = level(u.id, t); return `<button class="${v}" data-region="${u.id}" data-tip="${esc(u.name)}|${LEVEL[v]}" aria-label="${esc(u.name)}, ${LEVEL[v]}">${esc(short(u.name))}</button>`; }).join('')}</div>` : ''}</section>`;
   };
   const mid = ['세종특별자치시', '대전광역시'];
+  // 시도별: 지원 근거가 있는 시군구 비율이 높은 순
+  const areas = D.sidos.map(s => { const us = D.units.filter(u => u.sido === s && u.name), c = tally(us, t); return { s, all: us.length, c, rate: us.length ? (c.own + c.aid) / us.length : 0, pct: share(c.own + c.aid, us.length || 1) }; }).filter(a => a.all).sort((a, b) => b.rate - a.rate || b.all - a.all);
+  // 지원 항목별: 전용 조례와 지원 조항에 그 항목이 적힌 지자체 수
+  const gifts = deep(t) ? Object.entries(D.gifts).map(([g, name]) => [g, name, D.units.filter(u => byUnit.get(u.id).some(i => i.g[t]?.includes(g))).length]).filter(([g, , c]) => c || g !== 'shared').sort((a, b) => b[2] - a[2]) : [];
+  const most = Math.max(1, ...gifts.map(g => g[2]));
+  const kinds = [['시도', '시도'], ['시', '시'], ['군', '군'], ['구', '자치구']].map(([k, name]) => { const us = D.units.filter(u => kindOf(u) === k), c = tally(us, t); return { name, all: us.length, c, pct: share(c.own + c.aid, us.length) }; });
+  const low = [...kinds].sort((a, b) => a.pct - b.pct)[0], gap = Math.max(...kinds.map(k => k.pct)) - low.pct;
+  const kindPanel = `<section class="panel"><h2>${gap >= 10 ? `${low.name === '시도' ? '시도 본청' : low.name + ' 지역'}이 ${low.pct}%로 가장 낮습니다` : '시도·시·군·자치구별 비율'}</h2><p class="note">시도 본청, 시, 군, 자치구로 나눠 ${deep(t) ? '지원 근거가' : '조례가'} 있는 비율을 견줍니다.</p><div class="hbs" style="--name:104px">${kinds.map(a => `<div class="hb"><span>${a.name} ${a.all}곳</span>${stackBar(t, a.c, a.all, a.name)}<b>${a.pct}%</b></div>`).join('')}</div></section>`;
   $('#main').innerHTML = `
-    <h2 class="lead">전국 지자체 ${all}곳 가운데 <em>${n.none + n.word}곳</em>에서는 ${esc(D.topics[t])} ${deep(t) ? '근거를' : '조례를'} 찾지 못했습니다</h2>
-    <p class="note">${deep(t) ? `이 가운데 ${n.word}곳은 계획이나 책무에 낱말만 나옵니다. 전용 조례는 ${n.own}곳, 다른 조례의 지원 조항은 ${n.aid}곳에 있습니다.` : `조례가 있는 곳은 ${n.own}곳입니다.`} 지역을 누르면 그 지자체의 조례만 모아 보여 줍니다.</p>
-    <div class="bar"><div class="legend"><span><i class="own"></i>${deep(t) ? '전용 조례' : '조례 있음'}</span>${deep(t) ? `<span><i class="aid"></i>지원 조항 (다른 조례${t === 'energy' ? ', 임대주택 공동전기료' : ''})</span><span><i class="word"></i>언급만 (계획·책무 등)</span>` : ''}<span><i class="none"></i>찾지 못함</span></div>
-      <form class="find" id="find"><input type="search" list="names" id="regionQ" placeholder="지역 이름 (예: 원주시)" aria-label="지역 이름">${names}<button class="btn main">보기</button></form></div>
-    <div class="map">${D.sidos.filter(s => !mid.includes(s)).map(block).join('')}<div class="stack" style="grid-area:dj">${mid.map(block).join('')}</div></div>`;
+    <section class="hero"><div><h2 class="lead">전국 지자체 ${all}곳 가운데 <em>${n.none + n.word}곳</em>에서는 ${esc(D.topics[t])} ${deep(t) ? '근거를' : '조례를'} 찾지 못했습니다</h2>
+      <p class="note">${deep(t) ? `이 가운데 ${n.word}곳은 계획이나 책무에 낱말만 나옵니다. ` : ''}지역을 누르면 그 지자체의 조례만 모아 보여 줍니다.</p>
+      <form class="find" id="find"><input type="search" list="names" id="regionQ" placeholder="지역 이름 (예: 원주시)" aria-label="지역 이름">${names}<button class="btn main">보기</button></form></div>${img('park-11')}</section>
+    <section class="clay levels" aria-label="전국 단계별 지자체 수">
+      <div class="seg">${L.filter(([k]) => n[k]).map(([k, name]) => `<i class="${k}" style="flex-grow:${n[k]}" data-tip="${n[k]}곳|${name} (${share(n[k], all)}%)">${n[k] / all > .06 ? share(n[k], all) + '%' : ''}</i>`).join('')}</div>
+      <div class="keys" role="group" aria-label="지도에서 한 단계만 보기">${L.map(([k, name, sub]) => `<button data-level="${k}" aria-pressed="false"><i class="${k}"></i><div><strong>${n[k]}곳</strong><span>${name}</span><small>${sub}</small></div></button>`).join('')}</div>
+    </section>
+    <div class="map">${D.sidos.filter(s => !mid.includes(s)).map(block).join('')}<div class="stack" style="grid-area:dj">${mid.map(block).join('')}</div></div>
+    <div class="two even">
+      <section class="panel"><h2>${deep(t) ? '지원 근거가 있는 시군구 비율' : '조례가 있는 시군구 비율'}</h2><p class="note">시도마다 시군구를 100%로 놓고 단계를 나눴습니다. 오른쪽 숫자는 ${deep(t) ? '전용 조례와 지원 조항을 더한' : '조례가 있는'} 비율입니다.</p>
+        <div class="legend" aria-hidden="true">${L.map(([k, name]) => `<span><i class="${k}"></i>${name}</span>`).join('')}</div>
+        <div class="hbs">${areas.map(a => `<div class="hb"><span>${SIDO[a.s] || esc(a.s)}</span>${stackBar(t, a.c, a.all, SIDO[a.s] || a.s)}<b>${a.pct}%</b></div>`).join('')}</div>
+        <details><summary>표로 보기</summary><div class="scroll"><table class="cmp" style="min-width:0"><thead><tr><th>시도</th>${L.map(([, name]) => `<th>${name}</th>`).join('')}</tr></thead><tbody>${areas.map(a => `<tr><th scope="row">${esc(a.s)}</th>${L.map(([k]) => `<td>${a.c[k]}곳</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></section>
+      <div class="col-stack">${deep(t) ? `<section class="panel"><h2>조례에 적힌 지원 항목</h2><p class="note">전용 조례와 지원 조항에 그 항목이 적힌 지자체 수입니다. 한 곳이 여러 항목에 들어갈 수 있습니다.</p>
+        <div class="hbs" style="--name:188px">${gifts.map(([g, name, c]) => `<div class="hb" data-tip="${c}곳|${esc(name)} (전국 ${share(c, all)}%)"><span>${img('icon-' + GIFT_ICON[g])}${esc(name)}</span><div class="track">${c ? `<i class="fill" style="width:${c / most * 100}%"></i>` : ''}</div><b>${c}곳</b></div>`).join('')}</div></section>` : `<section class="panel"><h2>최근 공포된 조례</h2><ul class="rows" style="margin-top:8px">${D.items.filter(i => i.t[t] && !i.l).slice(0, 5).map(i => row(i)).join('')}</ul></section>`}${kindPanel}</div>
+    </div>`;
   $('#find').onsubmit = e => { e.preventDefault(); const u = findUnit($('#regionQ').value); if (u) go({ r: u.id, o: '' }); };
 }
 
@@ -86,31 +121,43 @@ function viewTrend() {
   const made = {}, amended = {};
   for (const i of own) { if (i.a && !i.r) { const y = +i.a.slice(0, 4); made[y] = (made[y] || 0) + 1; } for (const y of i.y) amended[y] = (amended[y] || 0) + 1; }
   const from = Math.max(Math.min(now - 9, ...Object.keys(made).map(Number)), now - 19), years = Array.from({ length: now - from + 1 }, (_, k) => from + k);
-  const top = Math.max(1, ...years.map(y => made[y] || 0)), peak = years.reduce((a, y) => (made[y] || 0) > (made[a] || 0) ? y : a, years[0]);
-  const W = 720, H = 270, w = W / years.length, bar = Math.min(26, w - 6), scale = v => v / top * (H - 60);
+  const top = Math.max(1, ...years.map(y => made[y] || 0)), unitStep = [1, 2, 5, 10, 20, 50, 100].find(k => top / k <= 5) || 200, ceil = Math.ceil(top / unitStep) * unitStep, peak = years.reduce((a, y) => (made[y] || 0) > (made[a] || 0) ? y : a, years[0]);
+  // 제정일을 아는 조례를 해마다 쌓은 수
+  let run = Object.entries(made).filter(([y]) => +y < from).reduce((x, [, v]) => x + v, 0);
+  const grown = years.map(y => run += made[y] || 0), W = 720, H = 190, px = k => 8 + k * (W - 60) / (years.length - 1), py = v => H - 30 - v / Math.max(1, run) * (H - 62);
+  const line = grown.map((v, k) => px(k).toFixed(1) + ',' + py(v).toFixed(1)).join(' '), changed = D.items.filter(i => i.v && i.t[t]).length;
   const again = own.filter(i => i.r).length;
   const year = new Date(D.at); year.setFullYear(year.getFullYear() - 1);
   const fresh = own.filter(i => i.a && !i.r && i.a >= year.toISOString().slice(0, 10)).length;
   $('#main').innerHTML = `
     <h2 class="lead">${esc(D.topics[t])} 조례는 <em>${peak}년</em>에 가장 많이 생겼습니다</h2>
-    <p class="note">그해에 ${made[peak] || 0}개가 제정됐고, 최근 1년 사이에는 ${fresh}개가 새로 생겼습니다. 지금 시행 중인 전용 조례 ${own.length}개를 기준으로 셉니다.</p>
-    <div class="two"><section class="panel"><h2>해마다 새로 생긴 조례 수</h2>
-      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="연도별 제정 조례 수. 같은 숫자를 아래 표에서 볼 수 있습니다.">
-      ${years.map((y, k) => { const v = made[y] || 0, h = scale(v), x = k * w + (w - bar) / 2; return `<g><title>${y}년 제정 ${v}개, 개정 ${amended[y] || 0}회</title><rect x="${k * w}" y="0" width="${w}" height="${H}" fill="transparent"/><rect x="${x}" y="${H - 28 - h}" width="${bar}" height="${h}" rx="3" fill="var(--hue)"/>${v ? `<text class="v" x="${k * w + w / 2}" y="${H - 34 - h}" text-anchor="middle">${v}</text>` : ''}<text x="${k * w + w / 2}" y="${H - 8}" text-anchor="middle">${years.length > 14 ? "'" + String(y).slice(2) : y}</text></g>`; }).join('')}
-      <line x1="0" x2="${W}" y1="${H - 28}" y2="${H - 28}" stroke="#98a3b8"/></svg>
-      <details><summary>제정·개정 횟수 표로 보기</summary><div class="scroll"><table class="cmp" style="min-width:0"><thead><tr><th>연도</th><th>제정</th><th>개정</th></tr></thead><tbody>${[...years].reverse().map(y => `<tr><th>${y}</th><td>${made[y] || 0}개</td><td>${amended[y] || 0}회</td></tr>`).join('')}</tbody></table></div></details>
+    <div class="stats"><section class="clay stat"><p>지금 시행 중인 ${deep(t) ? '전용 ' : ''}조례</p><strong>${own.length}<small>개</small></strong></section><section class="clay stat"><p>최근 1년 사이 제정</p><strong>${fresh}<small>개</small></strong></section><section class="clay stat"><p>최근 여섯 달 사이 변화</p><strong>${changed}<small>개</small></strong></section></div>
+    <div class="two"><div class="col-stack"><section class="panel"><h2>해마다 새로 생긴 조례</h2>
+      <div class="cols" role="img" aria-label="연도별 제정 조례 수. 가장 많은 해는 ${peak}년 ${made[peak] || 0}개입니다. 같은 숫자를 아래 표에서 볼 수 있습니다.">
+      ${Array.from({ length: Math.round(ceil / unitStep) }, (_, k) => (k + 1) * unitStep).map(v => `<div class="grid" style="bottom:${v / ceil * 88}%"><em>${v}</em></div>`).join('')}
+      ${years.map(y => { const v = made[y] || 0; return `<div class="col${y === peak ? ' peak' : ''}" data-tip="${v}개|${y}년 제정 · 개정 ${amended[y] || 0}회">${v && (y === peak || y === now) ? `<b>${v}</b>` : ''}<i style="height:${v / ceil * 88}%"></i></div>`; }).join('')}</div>
+      <div class="years${years.length > 12 ? ' many' : ''}" aria-hidden="true">${years.map(y => `<span>${years.length > 12 ? "'" + String(y).slice(2) : `<i>${String(y).slice(0, 2)}</i>${String(y).slice(2)}`}</span>`).join('')}</div>
+      <details><summary>제정·개정 횟수 표로 보기</summary><div class="scroll"><table class="cmp" style="min-width:0"><thead><tr><th>연도</th><th>제정</th><th>개정</th><th>쌓인 수</th></tr></thead><tbody>${years.map((y, k) => `<tr><th scope="row">${y}</th><td>${made[y] || 0}개</td><td>${amended[y] || 0}회</td><td>${grown[k]}개</td></tr>`).reverse().join('')}</tbody></table></div></details>
       <p class="note">이미 폐지된 조례는 들어 있지 않아, 예전 해의 수는 당시 실제보다 적을 수 있습니다.${again ? ` 2026년 7월부터 1년 동안 전남광주통합특별시와 인천의 새 구에서 제정한 ${again}개는 개편에 따라 다시 만든 조례가 섞여 있어 그래프에서 뺐습니다.` : ''}</p></section>
+    <section class="panel"><h2>조례가 쌓여 온 모습</h2><p class="note">지금 시행 중인 조례를 제정한 해 순서로 더했습니다. 제정일을 모르거나 개편으로 다시 만든 조례는 뺐습니다.</p>
+      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${years[0]}년 ${grown[0]}개에서 ${now}년 ${run}개로 늘었습니다.">
+      <line x1="0" x2="${W - 44}" y1="${H - 30}" y2="${H - 30}" stroke="#aab3c2"/>
+      <polygon points="${px(0)},${H - 30} ${line} ${px(years.length - 1)},${H - 30}" fill="var(--bar)" opacity=".13"/>
+      <polyline points="${line}" fill="none" stroke="var(--bar)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${px(years.length - 1)}" cy="${py(run)}" r="6.5" fill="var(--bar)" stroke="var(--card)" stroke-width="3"/>
+      <text class="v" x="${px(years.length - 1)}" y="${py(run) - 15}" text-anchor="middle">${run}개</text>
+      ${years.map((y, k) => `${k === 0 || k === years.length - 1 || (k % 5 === 0 && years.length - 1 - k > 2) ? `<text x="${px(k)}" y="${H - 10}" text-anchor="${k ? 'middle' : 'start'}">${y}</text>` : ''}<rect class="hit" x="${px(k) - (W - 60) / (years.length - 1) / 2}" y="0" width="${(W - 60) / (years.length - 1)}" height="${H - 30}" fill="transparent" data-tip="${grown[k]}개|${y}년까지 쌓인 조례"/>`).join('')}</svg></section></div>
     <section class="panel"><h2>최근 여섯 달 사이 달라진 조례</h2><p class="note">${dot(D.since)}부터 ${dot(D.at.slice(0, 10))}까지입니다. 조례를 누르면 개정 전후 조문을 견줘 볼 수 있습니다.</p>
       <div class="filters"><select id="gkind" aria-label="달라진 내용"><option value="">달라진 조례 모두</option><option value="n">새로 생긴 조례</option>${deep(t) ? '<option value="k">취약계층 조문이 바뀐 조례</option>' : ''}</select>
       <select id="gsido" aria-label="시도"><option value="">전국</option>${D.sidos.map(s => `<option>${esc(s)}</option>`).join('')}</select></div><div id="news"></div></section></div>`;
-  let more = 12;
+  let more = 7;
   const draw = () => {
     const kind = $('#gkind').value, sido = $('#gsido').value;
     const r = D.items.filter(i => i.v && i.t[t] && (!sido || i.sd === sido) && (!kind || (kind === 'n' ? i.v.n && !i.r : i.v.k)));
-    $('#news').innerHTML = r.length ? `<p class="count">${r.length}개</p><ul class="rows">${r.slice(0, more).map(i => row(i, `<p class="hint">${vtags(i)}</p>`)).join('')}</ul>${r.length > more ? '<p class="acts"><button class="btn" id="newsMore">더 보기</button></p>' : ''}` : '<p class="empty">이 조건에 맞는 변화가 없습니다.</p>';
-    if ($('#newsMore')) $('#newsMore').onclick = () => { more += 24; draw(); };
+    $('#news').innerHTML = r.length ? `<p class="count">${r.length}개</p><ul class="rows">${r.slice(0, more).map(i => row(i, `<p class="hint">${vtags(i)}</p>`)).join('')}</ul>${r.length > more ? '<p class="acts"><button class="btn" id="newsMore">더 보기</button></p>' : ''}` : blank('이 조건에 맞는 변화가 없습니다.<br>시도나 내용 조건을 넓혀 보세요.');
+    if ($('#newsMore')) $('#newsMore').onclick = () => { more += 20; draw(); };
   };
-  $('#gkind').onchange = $('#gsido').onchange = () => { more = 12; draw(); };
+  $('#gkind').onchange = $('#gsido').onchange = () => { more = 7; draw(); };
   draw();
 }
 
@@ -134,8 +181,8 @@ function viewList() {
   const draw = () => {
     const r = matches();
     $('#result').innerHTML = `<div class="count"><span>${r.length}개</span>${r.length ? '<button class="btn" id="csv">엑셀용 파일(CSV) 받기</button>' : ''}</div>` + (r.length
-      ? `<ul class="rows panel">${r.slice(0, shown).map(row).join('')}</ul>${r.length > shown ? `<p class="acts"><button class="btn" id="more">50개 더 보기</button></p>` : ''}`
-      : '<p class="empty">조건에 맞는 조례가 없습니다. 담긴 내용이나 시도 조건을 넓혀 보세요.</p>');
+      ? `<ul class="rows panel">${r.slice(0, shown).map(i => row(i, brief(i))).join('')}</ul>${r.length > shown ? `<p class="acts"><button class="btn" id="more">50개 더 보기</button></p>` : ''}`
+      : blank('조건에 맞는 조례가 없습니다.<br>담긴 내용이나 시도 조건을 넓혀 보세요.'));
     if ($('#more')) $('#more').onclick = () => { shown += 50; draw(); };
     if ($('#csv')) $('#csv').onclick = () => csv(r);
   };
@@ -167,8 +214,8 @@ function gist(lines) {
 }
 async function viewCompare() {
   const c = picks.map(s => ord.get(s));
-  if (!c.length) { $('#main').innerHTML = `<h2 class="lead">비교할 조례를 담아 주세요</h2><p class="note">조례를 열고 ‘비교에 담기’를 누르면 최대 4개까지 나란히 볼 수 있습니다.</p><p class="acts"><a class="btn main" style="display:inline-flex;align-items:center;text-decoration:none" href="${link({ v: 'list' })}">조례 찾기</a></p>`; return; }
-  $('#main').innerHTML = '<p class="empty">조문을 불러오는 중입니다.</p>';
+  if (!c.length) { $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">비교할 조례를 담아 주세요</h2><p class="note">조례를 열고 ‘비교에 담기’를 누르면 최대 4개까지 나란히 볼 수 있습니다.</p><p class="acts"><a class="btn main" style="display:inline-flex;align-items:center;text-decoration:none" href="${link({ v: 'list' })}">조례 찾기</a></p></div>${img('park-11')}</section>`; return; }
+  $('#main').innerHTML = wait;
   try { await Promise.all(c.map(i => detail(i.sd))); } catch (e) { $('#main').innerHTML = `<p class="empty">${esc(e.message)} 새로고침해 주세요.</p>`; return; }
   if (S.v !== 'compare') return;
   const tr = (h, f) => `<tr><th scope="row">${h}</th>${c.map(i => `<td>${f(i)}</td>`).join('')}</tr>`;
@@ -196,18 +243,17 @@ function viewPeers() {
   if (!id) try { id = localStorage.getItem('ord-home') || ''; } catch {}
   const u = unit.get(id), form = `<form class="find" id="pfind"><input type="search" list="names" id="peerQ" placeholder="지역 이름 (예: 원주시)" aria-label="비교할 지역 이름" value="">${names}<button class="btn main">${u ? '지역 바꾸기' : '비교하기'}</button></form>`;
   const bind = () => { $('#pfind').onsubmit = e => { e.preventDefault(); const x = findUnit($('#peerQ').value); if (x) go({ p: x.id }); }; };
-  if (!u || !u.p) { $('#main').innerHTML = `<h2 class="lead">인구가 비슷한 지역과 견줘 보세요</h2><p class="note">지역을 고르면 인구가 가장 비슷한 같은 단위의 지자체 8곳과 조례를 견줍니다.</p><div class="bar">${form}</div>`; return bind(); }
+  if (!u || !u.p) { $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">인구가 비슷한 지역과 견줘 보세요</h2><p class="note">지역을 고르면 인구가 가장 비슷한 같은 단위의 지자체 8곳과 조례를 견줍니다.</p>${form}</div>${img('park-2')}</section>`; return bind(); }
   try { localStorage.setItem('ord-home', u.id); } catch {}
   const ps = peersOf(u), home = giftMap(u.id), maps = new Map([[u.id, home], ...ps.map(x => [x.id, giftMap(x.id)])]), G = Object.entries(D.gifts);
   const me = u.name || u.sido, kind = { 시도: '시도', 시: '시', 군: '군', 구: '자치구' }[kindOf(u)];
   const gaps = G.map(([g, n]) => [n, ps.filter(x => maps.get(x.id)[g]).length, g]).filter(([, c, g]) => !home[g] && c * 2 >= ps.length).sort((a, b) => b[1] - a[1]);
   const lv = (x, t) => { const l = level(x.id, t); return `<span class="badge ${l}">${LEVEL[l].replace(' 있음', '')}</span>`; };
   const line = x => `<tr${x === u ? ' class="me"' : ''}><th scope="row"><button class="link" data-region="${x.id}">${esc(x.name || x.sido)}</button>${x.name ? `<small>${esc(x.sido)}</small>` : ''}</th><td class="num">${x.p.toLocaleString()}명</td><td class="num">${pct(x)}</td><td data-topic="energy">${lv(x, 'energy')}</td><td data-topic="vulnerable">${lv(x, 'vulnerable')}</td>
-    ${G.map(([g, n]) => { const i = maps.get(x.id)[g]; return `<td class="dot">${i ? `<button data-ord="${i.s}" aria-label="${esc(x.name || x.sido)} ${esc(n)}: ${esc(i.n)} 열기" title="${esc(i.n)}">있음</button>` : '<span class="n">–</span>'}</td>`; }).join('')}</tr>`;
-  $('#main').innerHTML = `<h2 class="lead">${gaps.length ? `비슷한 지역 ${ps.length}곳 가운데 <em>${gaps[0][1]}곳</em>에 있는 ‘${esc(gaps[0][0])}’ 지원 근거를 ${esc(me)}에서는 찾지 못했습니다` : `${esc(me)}, 인구가 비슷한 ${kind} ${ps.length}곳과 견주면`}</h2>
-    <p class="note">${gaps.length > 1 ? `절반 넘는 곳에 있지만 ${esc(me)}에서 찾지 못한 항목이 더 있습니다: ${gaps.slice(1).map(([n, c]) => `${esc(n)}(${c}곳)`).join(', ')}. ` : gaps.length ? '' : '비슷한 지역 절반 이상에 있는 지원 항목은 모두 찾았습니다. '}인구가 가장 비슷한 ${kind} ${ps.length}곳을 골랐습니다. ‘있음’을 누르면 근거 조례가 열립니다.</p>
-    <div class="bar">${form}</div>
-    <div class="scroll"><table class="cmp peers"><thead><tr><th scope="col">지역</th><th scope="col">인구</th><th scope="col">65세 이상</th><th scope="col">에너지 지원</th><th scope="col">기후 취약계층 보호</th>${G.map(([, n]) => `<th scope="col">${esc(n)}</th>`).join('')}</tr></thead><tbody>${[u, ...ps].map(line).join('')}</tbody></table></div>
+    ${G.map(([g, n]) => { const i = maps.get(x.id)[g]; return `<td class="dot">${i ? `<button data-ord="${i.s}" aria-label="${esc(x.name || x.sido)} ${esc(n)}: ${esc(i.n)} 열기" title="${esc(i.n)}">있음</button>` : '<span class="n"><span class="vh">찾지 못함</span></span>'}</td>`; }).join('')}</tr>`;
+  $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">${gaps.length ? `비슷한 지역 ${ps.length}곳 가운데 <em>${gaps[0][1]}곳</em>에 있는 ‘${esc(gaps[0][0])}’ 지원 근거를 ${esc(me)}에서는 찾지 못했습니다` : `${esc(me)}, 인구가 비슷한 ${kind} ${ps.length}곳과 견주면`}</h2>
+    <p class="note">${gaps.length > 1 ? `절반 넘는 곳에 있지만 ${esc(me)}에서 찾지 못한 항목이 더 있습니다: ${gaps.slice(1).map(([n, c]) => `${esc(n)}(${c}곳)`).join(', ')}. ` : gaps.length ? '' : '비슷한 지역 절반 이상에 있는 지원 항목은 모두 찾았습니다. '}인구가 가장 비슷한 ${kind} ${ps.length}곳을 골랐습니다. ‘있음’을 누르면 근거 조례가 열리고, 움푹 팬 칸은 찾지 못한 항목입니다.</p>${form}</div>${img(gaps.length ? 'park-11' : 'park-12')}</section>
+    <div class="scroll"><table class="cmp peers"><thead><tr><th scope="col">지역</th><th scope="col">인구</th><th scope="col">65세 이상</th><th scope="col">에너지 지원</th><th scope="col">기후 취약계층 보호</th>${G.map(([, n]) => `<th scope="col">${esc(n)}</th>`).join('')}</tr></thead><tbody>${[u, ...ps].map(line).join('')}</tbody><tfoot><tr><th scope="row" colspan="5">비슷한 지역 ${ps.length}곳 가운데 있는 곳</th>${G.map(([g]) => { const c = ps.filter(x => maps.get(x.id)[g]).length; return `<td class="num">${c}곳<div class="meter"><i style="width:${c / ps.length * 100}%"></i></div></td>`; }).join('')}</tr></tfoot></table></div>
     <p class="note">인구: 행정안전부 주민등록 인구통계, ${esc(D.month.replace('-', '년 '))}월. 지원 항목은 전용 조례와 지원 조항에 적힌 것만 셌고, 계획이나 책무에 낱말만 나온 것은 뺐습니다.</p>`;
   bind();
 }
@@ -275,7 +321,9 @@ function sheetRegion(u) {
     return `<section class="st" data-topic="${t}"><header><span>${esc(n)}</span><span class="badge ${l}">${LEVEL[l]}</span></header>
       ${its.length ? `<ul class="rows">${its.map(i => row(i, where(i, t))).join('')}</ul>` : ''}</section>`;
   }).join('');
-  return head() + `<div class="sb"><h2 id="sheetTitle">${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.${u.p ? ` 인구 ${u.p.toLocaleString()}명, 65세 이상 ${pct(u)}.` : ''}</p><div class="acts"><button class="btn main" data-print="${u.id}">A4 한 장 인쇄</button><button class="btn" data-copy="${u.id}">현황 요약 복사</button><a class="btn" href="${link({ v: 'peers', p: u.id, r: '', o: '' })}">비슷한 지역과 비교</a></div>${sec}</div>`;
+  const has = giftMap(u.id);
+  const shelf = `<h3>지원 항목 한눈에</h3><ul class="shelf" style="margin-top:0">${Object.entries(D.gifts).map(([g, n]) => `<li class="${has[g] ? '' : 'off'}">${img('icon-' + GIFT_ICON[g])}${esc(n)}<small>${has[g] ? '근거 있음' : '찾지 못함'}</small></li>`).join('')}</ul><h3>주제별 조례</h3>`;
+  return head() + `<div class="sb"><h2 id="sheetTitle" class="place">${img('icon-location')}${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.${u.p ? ` 인구 ${u.p.toLocaleString()}명, 65세 이상 ${pct(u)}.` : ''}</p><div class="acts"><button class="btn main" data-print="${u.id}">A4 한 장 인쇄</button><button class="btn" data-copy="${u.id}">현황 요약 복사</button><a class="btn" href="${link({ v: 'peers', p: u.id, r: '', o: '' })}">비슷한 지역과 비교</a></div>${shelf}${sec}</div>`;
 }
 function summary(u) {
   const L = [`[${full(u)} 기후·에너지 조례 현황] ${D.at.slice(0, 10)} 기준`, ''];
@@ -290,8 +338,8 @@ function summary(u) {
 }
 function sheetOrd(i, back) {
   const d = window.ORD_DETAIL[i.s], main = Object.keys(i.t)[0];
-  const art = (a, hot) => `<div class="art${hot ? '' : ' plain'}"><b>${esc(a[0])}</b>${a[1].map(l => `<p${/^(\d+|[가-힣])\./.test(l) ? ' class="ho"' : ''}>${esc(l)}</p>`).join('')}</div>`;
-  const hot = d.x.filter(a => a[2].length);
+  const art = (a, hot) => `<div class="art${hot ? '' : ' plain'}"><b>${esc(a[0])}${a[3] ? ' <span class="tag hot">지원 조문</span>' : ''}</b>${a[1].map(l => `<p${/^(\d+|[가-힣])\./.test(l) ? ' class="ho"' : ''}>${esc(l)}</p>`).join('')}</div>`;
+  const hot = d.x.filter(a => a[2].length).sort((a, b) => (b[3] || 0) - (a[3] || 0)), etc = Object.keys(i.t).some(deep) ? i.f.filter(f => !(f in D.gifts)) : i.f;
   return head(back) + `<div class="sb" data-topic="${i.t[S.t] ? S.t : main}"><h2 id="sheetTitle">${esc(i.n)}</h2>
     <p style="margin-top:8px">${Object.entries(i.t).map(([t, l]) => `<span class="tag">${esc(D.topics[t])}${l === 'aid' ? ': 지원 조항' : l === 'word' ? ': 언급만' : ''}</span>`).join('')}</p>
     <dl class="meta"><dt>지자체</dt><dd>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</dd><dt>담당 부서</dt><dd>${esc(d.d || '확인 안 됨')}${d.tel ? ` <a href="tel:${esc(d.tel)}">${esc(d.tel)}</a>` : ''}</dd>
@@ -300,7 +348,7 @@ function sheetOrd(i, back) {
     ${d.z ? `<p class="note">법령정보센터에 지금 판의 조문이 비어 있어 ${dot(d.z)} 판의 조문을 보여 줍니다.</p>` : ''}
     ${giftsOf(i).length ? `<h3>지원 항목</h3><p>${giftsOf(i).map(g => `<span class="tag">${esc(D.gifts[g])}</span>`).join('')}</p>` : ''}
     ${changes(i, d)}
-    ${i.f.length ? `<h3>담긴 내용</h3><p>${i.f.map(f => `<span class="tag">${esc(D.features[f])}</span>`).join('')}</p>` : ''}
+    ${etc.length ? `<h3>${giftsOf(i).length ? '그 밖에 담긴 내용' : '담긴 내용'}</h3><p>${etc.map(f => `<span class="tag">${esc(D.features[f])}</span>`).join('')}</p>` : ''}
     ${hot.length ? `<h3>관련 조문</h3>${hot.map(a => art(a, 1)).join('')}` : ''}
     <details${hot.length ? '' : ' open'}><summary>조례 전문 (${d.x.length}개 조)</summary>${d.x.length ? '' : '<p>조문을 읽지 못했습니다. 법령정보센터 원문을 열어 확인해 주세요.</p>'}${d.x.map(a => art(a, a[2].length)).join('')}</details>
     <h3>제정·개정 이력</h3><ul class="hist">${[...d.h].reverse().map(h => `<li><time>${dot(h[0])}</time><a href="${original(h[2])}" target="_blank" rel="noopener">${esc(h[1])}</a></li>`).join('')}</ul></div>`;
@@ -311,7 +359,7 @@ async function sheet() {
   if (!s.open) { opener = document.activeElement; s.showModal(); }
   if (S.o) {
     const want = S.o, i = ord.get(want);
-    s.innerHTML = head() + '<div class="sb"><p id="sheetTitle">조문을 불러오는 중입니다.</p></div>';
+    s.innerHTML = head() + '<div class="sb"><h2 id="sheetTitle">' + esc(i.n) + '</h2>' + wait + '</div>';
     try { await detail(i.sd); } catch (e) { s.innerHTML = head() + `<div class="sb"><p id="sheetTitle">${esc(e.message)} 창을 닫고 다시 열어 주세요.</p></div>`; return; }
     if (S.o !== want) return;
     s.innerHTML = sheetOrd(i, S.r && full(unit.get(S.r)));
@@ -364,21 +412,39 @@ function render() {
   const old = S; S = readHash();
   document.body.dataset.topic = S.t;
   for (const a of document.querySelectorAll('nav a')) { a.dataset.view === S.v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); a.href = '#' + new URLSearchParams({ v: a.dataset.view, t: S.t }); }
-  // 좁은 화면에서 지금 메뉴가 잘리지 않게 옆으로 민다
-  if (old.v !== S.v) { const n = $('nav'), a = $('nav [aria-current]'); n.scrollLeft = a.offsetLeft - n.offsetLeft - 60; }
   $('#topics').hidden = S.v === 'compare' || S.v === 'peers';
   if (old.v !== S.v || old.t !== S.t || (S.v === 'peers' && old.p !== S.p)) {
     shown = 50;
     $('#topics').innerHTML = Object.entries(D.topics).map(([t, n]) => `<button data-topic="${t}" aria-pressed="${t === S.t}">${esc(n)}</button>`).join('');
+    const tp = $('#topics'), pressed = tp.querySelector('[aria-pressed=true]'); tp.scrollLeft = pressed.offsetLeft - tp.offsetLeft - 16;
     ({ map: viewMap, trend: viewTrend, list: viewList, peers: viewPeers, compare: viewCompare })[S.v]();
     if (old.v && old.v !== S.v) scrollTo(0, 0);
   }
   sheet();
 }
+// 막대와 칸 위에 뜨는 말풍선. 같은 값은 화면의 글이나 표에도 있다.
+const tip = $('#tip');
+function showTip(el, x, y) {
+  const [value, label] = el.dataset.tip.split('|'), b = document.createElement('b');
+  b.textContent = value; tip.replaceChildren(b, label || ''); tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + 'px';
+  tip.style.top = (y - h - 16 < 8 ? y + 22 : y - h - 16) + 'px';
+}
+document.addEventListener('pointermove', e => { const el = e.target.closest?.('[data-tip]'); el ? showTip(el, e.clientX, e.clientY) : tip.hidden = true; });
+document.addEventListener('focusin', e => { const el = e.target.closest?.('[data-tip]'); if (el && el.matches(':focus-visible')) { const q = el.getBoundingClientRect(); showTip(el, q.left + q.width / 2, q.top); } else tip.hidden = true; });
+addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.region) go({ r: d.region, o: '' });
+  if (d.region || d.ord) tip.hidden = true;
+  if (d.level) {
+    // 단계 단추: 지도에서 그 단계만 또렷하게
+    const m = $('.map'), on = m.dataset.hl !== d.level;
+    if (on) m.dataset.hl = d.level; else delete m.dataset.hl;
+    for (const k of document.querySelectorAll('.keys button')) k.setAttribute('aria-pressed', on && k === b);
+  }
+  else if (d.region) go({ r: d.region, o: '' });
   else if (d.ord) go({ o: d.ord });
   else if (d.topic && b.closest('#topics')) go({ t: d.topic });
   else if ('close' in d) $('#sheet').close();
@@ -389,7 +455,7 @@ document.addEventListener('click', async e => {
   else if (d.copy) { try { await navigator.clipboard.writeText(summary(unit.get(d.copy))); toast('현황 요약을 복사했습니다.'); } catch { toast('복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.'); } }
 });
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-$('#sheet').addEventListener('close', () => { if (S.r || S.o) go({ r: '', o: '' }); opener?.isConnected && opener.focus(); });
+$('#sheet').addEventListener('close', () => { const h = readHash(); if (h.r || h.o) go({ r: '', o: '' }); opener?.isConnected && opener.focus(); });
 $('#foot').innerHTML = `<ul><li>자료: <a href="https://www.law.go.kr" target="_blank" rel="noopener">법제처 국가법령정보센터</a>, ${dot(D.at.slice(0, 10))} 수집. 해마다 6월과 12월에 갱신합니다. 시행 중인 조례만 담았고 규칙과 교육청 조례는 뺐습니다.</li>
   <li>주제와 담긴 내용은 조례 이름과 조문의 낱말로 자동 분류했습니다. ‘지원 조항’은 돈·물품·서비스를 줄 근거가 되는 조문, ‘언급만’은 계획·책무 등에 낱말만 나온 조문입니다. ‘찾지 못함’은 조례가 없다는 확정이 아니니, 인용하기 전에 원문을 확인해 주세요.</li>
   <li>통합·개편 전 지자체 이름으로 남은 조례는 조례 찾기에만 나오고 지역별 집계에서는 뺐습니다.</li></ul>`;

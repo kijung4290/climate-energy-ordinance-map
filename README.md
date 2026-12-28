@@ -53,3 +53,10 @@ powershell -ExecutionPolicy Bypass -File tools\schedule.ps1
 - 시행 중인 조례만 있습니다. 폐지된 조례, 규칙, 교육청 조례는 없습니다. 그래서 추이 그래프의 옛 수치는 당시 실제보다 적을 수 있습니다.
 - 통합·개편 전 지자체의 조례(예: 옛 광주광역시·전라남도)는 조례 찾기에만 나오고 지역별 집계에서는 뺍니다.
 - 법제처 Open API를 쓰지 않고 공개 화면을 읽으므로, 사이트 화면이 바뀌면 `tools/law.mjs`를 고쳐야 합니다.
+
+## 디자인
+
+박주임 디자인(클레이)의 색·표면·캐릭터·아이콘을 씁니다. 조례가 있는 곳은 솟은 점토, 찾지 못한 곳은 움푹 팬 자리로 나타내 색을 가리기 어려워도 모양으로 읽을 수 있습니다. 단계별 색의 밝기 순서와 글자 대비는 검사 도구로 확인했습니다.
+
+- 캐릭터와 아이콘: [박주임디자인](https://github.com/kijung4290/parkjuimdesign), MIT, parkjuim
+- 글꼴: Pretendard, SIL Open Font License 1.1 (`assets/Pretendard-LICENSE.txt`)
