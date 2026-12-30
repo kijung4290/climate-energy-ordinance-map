@@ -87,3 +87,25 @@ test('저소득·취약계층 조례의 폭염·한파 지원은 기후위기 �
   assert.equal(r.topics.vulnerable, 'aid'); assert.deepEqual(r.gives.vulnerable, ['goods']);
   assert.equal(analyze({ name: '○○군 기후위기 대응을 위한 탄소중립 기본 조례', articles: [art('제22조(물 관리)', '군수는 가뭄, 폭염 등 자연재해에 대응하는 시책을 추진한다.')] }).topics.vulnerable, undefined);
 });
+test('괄호 풀이나 생략된 주어가 있어도 지원할 수 있다는 문구를 찾는다', () => {
+  assert.equal(discretionary([art('제3조(지원사업)', '① 완주군수(이하 “군수”라 한다)는 다음 각 호의 비용을 예산의 범위에서 지원할 수 있다.')]), true);
+  assert.equal(discretionary([art('제4조(지원 내용)', '지원대상자에게는 다음 각 호의 비용을 지원할 수 있다.')]), true);
+  assert.equal(discretionary([art('제5조(신청)', '관리주체는 지원금을 신청할 수 있다.')]), false);
+});
+test('지붕녹화·주거 안정은 주거 항목으로, 대피시설은 쉼터로 센다', () => {
+  const g = (...lines) => analyze({ name: '○○시 폭염 피해 예방 조례', articles: [art('제6조(폭염취약계층 지원)', '시장은 폭염취약계층에게 다음 각 호의 사항을 지원할 수 있다.', ...lines)] }).gives.vulnerable;
+  assert.deepEqual(g('1. 지붕녹화, 지붕채색 등 건축물 녹화시설'), ['housing']);
+  assert.deepEqual(g('1. 취약계층의 주거 안정 및 주거 수준 향상 지원에 관한 사항'), ['housing']);
+  assert.deepEqual(g('1. 폭염ㆍ한파 대피시설의 설치ㆍ운영'), ['shelter']);
+  assert.deepEqual(g('1. 그늘막, 시원지붕 등 폭염저감시설 설치'), ['shelter']);
+});
+test('기후보험과 공동전기료 지원대상 조문을 지원 근거로 센다', () => {
+  const c = analyze({ name: '○○구 탄소중립ㆍ녹색성장 기본 조례', articles: [art('제32조의2(구민기후보험)', '구청장은 모든 구민을 피보험자로 하는 기후보험 가입에 필요한 재정적 지원을 할 수 있다.')] });
+  assert.equal(c.topics.vulnerable, 'aid'); assert.ok(c.gives.vulnerable.includes('insurance'));
+  const s = analyze({ name: '강릉시 영구임대아파트 공동전기료 지원조례', articles: [art('제2조(지원대상)', '시장은 관내 영구임대아파트 단지', '1. 영구임대아파트의 공동전기료')] });
+  assert.deepEqual([s.topics.energy, s.gives.energy], ['aid', ['shared']]);
+});
+test('줄임말 풀이가 붙은 취약계층 정의를 찾는다', () => {
+  assert.ok(articleFeatures(art('제2조(정의)', '5. “폭염ㆍ한파 취약계층”(이하 “취약계층”이라 한다) 이란 다음 사람을 말한다.')).includes('define'));
+  assert.ok(articleFeatures(art('제2조(정의)', '3. “민감대상”이란 「재난 및 안전관리 기본법」에 따른 안전취약계층을 말한다.')).includes('define'));
+});

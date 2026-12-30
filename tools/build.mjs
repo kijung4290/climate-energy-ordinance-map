@@ -63,6 +63,7 @@ for (const { seq, org: listed } of found.list) {
     y: hist.filter(h => !/제정/.test(h.kind)).map(h => +h.promulgated.slice(0, 4)),
     a: first && /제정/.test(first.kind) ? first.promulgated : '',   // 첫 기록이 제정이 아니면 제정일을 모른다
   };
+  if (r.extra.length) item.h = r.extra;   // 취약계층 조문 밖에서 찾은 내용 (조례 비교에 쓴다)
   // 조항형은 (조신설 날짜) 표시가 있을 때만 생긴 때를 안다.
   const ins = r.key.map(k => k.inserted).filter(Boolean).sort()[0];
   if (ins) item.i = ins;
