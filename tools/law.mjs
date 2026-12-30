@@ -36,6 +36,7 @@ async function request(path, body) {
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '·' };
 export const text = h => h
   .replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '')
+  .replace(/&amp;(?=#\d+;|#x[0-9a-f]+;)/gi, '&')   // 조례 이름의 가운뎃점이 '&amp;#8231;'처럼 두 번 바뀌어 올 때가 있다
   .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
   .replace(/&(\w+);/g, (m, n) => ENT[n] ?? m)

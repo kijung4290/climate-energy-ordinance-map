@@ -52,15 +52,16 @@ export function articleTopics(article, name = '') {
   return t;
 }
 
+// '보일러 가동에 드는 전기요금'은 요금 지원이지 기기 지원이 아니다.
 export const FEATURES = {
   define: ['취약계층 정의', null],
   survey: ['실태조사', /실태\s*조사/],
   plan: ['계획 수립', /(계획|대책)[^.]{0,30}(수립|세워)/],
   cost: ['냉난방비·에너지 비용', /(냉|난)방\s*비|전기\s*(요금|료)|연료비|에너지\s*(비용|요금)|(?<!무)연탄|바우처|에너지\s*이용권|난방유/],
-  goods: ['냉난방 기기·물품', /(냉방|난방|냉·난방|냉난방|방한|폭염|한파)[^.]{0,8}(기기|기구|용품|물품|장비)|선풍기|에어컨|보일러|(물품|용품)[^.]{0,8}(지원|지급|보급)|(폭염|한파|월동)[^.]{0,8}지원\s*물품/],
+  goods: ['냉난방 기기·물품', /(냉방|난방|냉·난방|냉난방|방한|폭염|한파)[^.]{0,8}(기기|기구|용품|물품|장비)|선풍기|에어컨|보일러(?!\s*(가동|운전|운영))|(물품|용품)[^.]{0,8}(지원|지급|보급)|(폭염|한파|월동)[^.]{0,8}지원\s*물품/],
   housing: ['주거환경·단열 개선', /에너지\s*효율|단열|집수리|주택\s*개량|그린\s*리모델링|쿨\s*루프|차열|주거\s*(환경\s*개선|안정|수준)|창호|(시원\s*)?지붕\s*(녹화|채색|도장)|시원\s*지붕|건축물[^.]{0,8}(녹화|온도를\s*낮추)/],
   shelter: ['쉼터·저감시설', /쉼터|저감\s*시설|그늘막|대피소|대피\s*시설/],
-  care: ['안부 확인·건강관리', /안부|방문\s*건강|건강\s*관리|돌봄|재난\s*도우미|건강\s*피해|온열\s*질환|한랭\s*질환/],
+  care: ['안부 확인·건강관리', /(?<!위)안부|방문\s*건강|건강\s*관리|돌봄|재난\s*도우미|건강\s*피해|온열\s*질환|한랭\s*질환/],
   insurance: ['기후보험', /기후\s*보험|(온열|한랭)\s*질환[^.]{0,30}보험/],
   fund: ['기금', /기금/],
   partner: ['민간 위탁·협력', /위탁|복지관|사회복지\s*(시설|법인)|민간\s*단체|협력\s*체계|(기관|법인|단체)(\s*등)?에[^.]{0,30}(경비|비용)|기관[^.]{0,14}(와|과)의?\s*협력/],
@@ -133,8 +134,9 @@ export function analyze(doc) {
   for (const t of dedicated) topics[t] = 'own';
   // 에너지·기후와 무관한 조례의 책무 조문에 '에너지 복지 증진'이라고만 적힌 것은 선언으로 보고 뺀다.
   const related = /에너지|기후|탄소|녹색|폭염|한파|재난/.test(doc.name);
-  const declared = h => !related && (/책무/.test(h.a.label) || /행정기구|기금\s*관리/.test(doc.name)) || /가로등|보안등|조명/.test(doc.name);
+  // 거리의 가로등·보안등 조례는 빼되, 임대주택 단지의 보안등 요금을 돕는 조례는 공동전기료로 센다.
   const shared = SHARED_POWER.test(norm(doc.name));
+  const declared = h => !related && (/책무/.test(h.a.label) || /행정기구|기금\s*관리/.test(doc.name)) || /가로등|보안등|조명/.test(doc.name) && !shared;
   for (const h of hits) if (!declared(h) && !PREAMBLE.test(norm(h.a.label))) for (const t of h.topics) {
     if (topics[t] === 'own') continue;
     // 그 주제를 말하는 항 가운데 실제로 주는 항이 있으면 'aid', 낱말만 나오면 'word'
@@ -156,7 +158,8 @@ export function analyze(doc) {
   const extra = whole ? [] : ['define', 'survey', 'plan', 'fund', 'partner'].filter(k => !seen(k) && rest.some(a => articleFeatures(a).includes(k)));
   if (!whole && !discretionary(scope) && discretionary(rest)) extra.push('may');
   return {
-    topics, gives, extra, features: Object.keys(FEATURES).filter(seen),
+    // 공동전기료 조례의 '주거 안정을 위해 공급하는 임대아파트' 같은 설명은 지원 항목으로 적지 않는다.
+    topics, gives, extra, features: Object.keys(FEATURES).filter(k => seen(k) && !(shared && k !== 'cost' && k in GIFTS && !gives.energy?.includes(k))),
     may: discretionary(scope), key: hits.map((h, i) => ({ i, topics: h.topics, aid: !!h.aid, inserted: insertedAt(h.a) })).filter(h => h.topics.length),
   };
 }

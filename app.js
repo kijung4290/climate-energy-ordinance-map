@@ -10,7 +10,10 @@ if (!D) { $('#main').innerHTML = '<p class="empty">조례 자료(data/index.js)�
 const unit = new Map(D.units.map(u => [u.id, u])), ord = new Map(D.items.map(i => [i.s, i]));
 const full = u => (u.sido + ' ' + u.name).trim();
 const byUnit = new Map(D.units.map(u => [u.id, []]));
-for (const i of D.items) if (i.u) byUnit.get(i.u).push(i);
+// 공포했지만 아직 시행 전인 조례. 새로 제정한 것은 시행일부터 세고, 개정판은 그때까지 바로 전 판이 시행되므로 그대로 센다.
+const TODAY = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);   // 한국 날짜
+const soon = i => i.e > TODAY, waiting = i => soon(i) && /제정/.test(i.k);
+for (const i of D.items) if (i.u && !waiting(i)) byUnit.get(i.u).push(i);
 const level = (id, t) => RANK[Math.max(0, ...byUnit.get(id).map(i => RANK.indexOf(i.t[t] || 'none')))];
 const deep = t => t === 'energy' || t === 'vulnerable';   // 지원의 구체성까지 나눠 보는 주제
 const GIFT_ICON = { cost: 'budget', shared: 'idea', goods: 'gift', housing: 'home', shelter: 'location', care: 'heart', insurance: 'approve' };
@@ -67,7 +70,7 @@ const mark = (s, text = SAY[s]) => `<span class="ox ${s}">${tick}${esc(text)}</s
 const dotMark = (s, label = SAY[s]) => `<span class="ox only ${s}" role="img" aria-label="${esc(label)}">${tick}</span>`;
 const oxKey = `<p class="oxkey">${Object.entries(SAY).map(([s, n]) => `<span><span class="ox only ${s}">${tick}</span>${n}</span>`).join('')}<button class="link" data-help="mark">읽는 방법</button></p>`;
 const row = (i, more = '') => `<li><button class="row" data-ord="${i.s}"><strong>${esc(i.n)}</strong><time>${dot(i.p)}</time>
-  <small>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</small><small>${esc(i.k)}</small></button>${source(i)}${more}</li>`;
+  <small>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</small><small>${esc(i.k)}${soon(i) ? ` · ${dot(i.e)} 시행` : ''}</small></button>${source(i)}${more}</li>`;
 // 목록에서 단계와 지원 항목을 바로 알아보게
 const brief = i => deep(S.t) ? `<p class="hint"><span class="badge ${i.t[S.t]}">${LEVEL[i.t[S.t]].replace(' 있음', '')}</span> ${i.g[S.t]?.length ? i.g[S.t].map(g => esc(D.gifts[g])).join(' · ') : ''}</p>` : '';
 // 최근 여섯 달 사이 달라진 점을 짧은 꼬리표로
@@ -143,7 +146,7 @@ function viewMap() {
 
 /* ── 변화 추이 ── */
 function viewTrend() {
-  const t = S.t, own = D.items.filter(i => i.t[t] === 'own' && !i.l), now = +D.at.slice(0, 4);
+  const t = S.t, own = D.items.filter(i => i.t[t] === 'own' && !i.l && !waiting(i)), now = +D.at.slice(0, 4);
   const made = {}, amended = {};
   for (const i of own) { if (i.a && !i.r) { const y = +i.a.slice(0, 4); made[y] = (made[y] || 0) + 1; } for (const y of i.y) amended[y] = (amended[y] || 0) + 1; }
   const from = Math.max(Math.min(now - 9, ...Object.keys(made).map(Number)), now - 19), years = Array.from({ length: now - from + 1 }, (_, k) => from + k);
@@ -217,7 +220,7 @@ function viewList() {
 }
 function csv(r) {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [['지자체', '조례 이름', '형태', '제정일', '최근 공포일', '구분', '지원 항목', '담긴 내용', '원문 주소'], ...r.map(i => [i.o, i.n, LEVEL[i.t[S.t]], i.a, i.p, i.k, giftsOf(i).map(g => D.gifts[g]).join(', '), (deep(S.t) ? i.f : whole(i)).map(f => D.features[f]).join(', '), original(i.s)])];
+  const lines = [['지자체', '조례 이름', '형태', '제정일', '최근 공포일', '시행일', '구분', '지원 항목', '담긴 내용', '원문 주소'], ...r.map(i => [i.o, i.n, LEVEL[i.t[S.t]], i.a, i.p, i.e, i.k, giftsOf(i).map(g => D.gifts[g]).join(', '), (deep(S.t) ? i.f : whole(i)).map(f => D.features[f]).join(', '), original(i.s)])];
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
   a.download = `${D.topics[S.t]}_조례_${D.at.slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -258,7 +261,7 @@ async function viewCompare() {
     ${c.length > 1 ? group('차이가 나는 항목', diff, 'differ') + group('모두 있는 항목', same, '') + group('모두 언급만 있는 항목', half, '') + group('모두 찾지 못한 항목', none, '') : group('있는 항목', same, '') + group('언급만 있는 항목', half, '') + group('찾지 못한 항목', none, '')}</table></div>
     <h2 class="lead sub">날짜와 조문</h2>
     <div class="scroll"><table class="cmp"><thead><tr><td></td>${c.map(i => `<th scope="col">${esc(i.n)}<br><small>${esc(i.o)}</small><br>${source(i)}</th>`).join('')}</tr></thead><tbody>
-    ${tr('제정일', i => dot(i.a))}${tr('최근 공포일', i => `${dot(i.p)} ${esc(i.k)}`)}
+    ${tr('제정일', i => dot(i.a))}${tr('최근 공포일', i => `${dot(i.p)} ${esc(i.k)}${soon(i) ? `<br><small>${dot(i.e)} 시행 예정</small>` : ''}`)}
     ${tr('지원 항목', i => giftsOf(i).length ? giftsOf(i).map(g => `<span class="tag">${esc(D.gifts[g])}</span>`).join('') : '<span class="n">찾지 못함</span>')}
     ${tr('관련 조문', i => { const x = window.ORD_DETAIL[i.s].x.filter(a => a[2].length); return x.length ? x.slice(0, 6).map(a => `<p><b>${esc(a[0])}</b><br>${esc(gist(a[1]))}</p>`).join('') : '<span class="n">조례 전문을 열어 확인해 주세요.</span>'; })}
     </tbody></table></div>`;
@@ -371,10 +374,11 @@ function sheetRegion(u) {
     return `<section class="st" data-topic="${t}"><header><span>${esc(n)}</span><span class="badge ${l}">${LEVEL[l]}</span></header>
       ${its.length ? `<ul class="rows">${its.map(i => row(i, where(i, t))).join('')}</ul>` : ''}</section>`;
   }).join('');
+  const later = D.items.filter(i => i.u === u.id && waiting(i)), next = later.length ? `<section class="st"><header><span>시행 예정 조례</span></header><p class="note">시행일부터 위 현황에 들어갑니다.</p><ul class="rows">${later.map(i => row(i)).join('')}</ul></section>` : '';
   const has = giftMap(u.id), kids = D.units.some(x => x.sido === u.sido && x.name && x !== u);
   const four = `<ul class="four">${Object.entries(D.topics).map(([t, n]) => { const l = level(u.id, t); return `<li class="${state(l)}">${tick}<span>${esc(n)}</span><small>${deep(t) ? LEVEL[l].replace(' 있음', '') : yes(l) ? '조례 있음' : LEVEL[l]}</small></li>`; }).join('')}</ul>`;
   const shelf = `<h3>지원 항목 한눈에</h3><ul class="shelf" style="margin-top:0">${Object.entries(D.gifts).map(([g, n]) => { const s = giftState(u.id, g, has); return `<li class="${s === 'yes' ? '' : 'off'}">${img('icon-' + GIFT_ICON[g])}${esc(n)}${mark(s)}</li>`; }).join('')}</ul><h3>주제별 조례</h3>`;
-  return head() + `<div class="sb"><h2 id="sheetTitle" class="place">${img('icon-location')}${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.${u.p ? ` 인구 ${u.p.toLocaleString()}명, 65세 이상 ${pct(u)}.` : ''}</p>${four}<div class="acts"><button class="btn main" data-print="${u.id}">A4 한 장 인쇄</button><button class="btn" data-copy="${u.id}">현황 요약 복사</button><a class="btn" href="${link({ v: 'peers', p: u.id, g: '', r: '', o: '' })}">비슷한 지역과 비교</a>${kids ? `<a class="btn" href="${link({ v: 'peers', p: u.id, g: 'sido', r: '', o: '' })}">${esc(SIDO[u.sido])} 안에서 비교</a>` : ''}</div>${shelf}${sec}</div>`;
+  return head() + `<div class="sb"><h2 id="sheetTitle" class="place">${img('icon-location')}${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.${u.p ? ` 인구 ${u.p.toLocaleString()}명, 65세 이상 ${pct(u)}.` : ''}</p>${four}<div class="acts"><button class="btn main" data-print="${u.id}">A4 한 장 인쇄</button><button class="btn" data-copy="${u.id}">현황 요약 복사</button><a class="btn" href="${link({ v: 'peers', p: u.id, g: '', r: '', o: '' })}">비슷한 지역과 비교</a>${kids ? `<a class="btn" href="${link({ v: 'peers', p: u.id, g: 'sido', r: '', o: '' })}">${esc(SIDO[u.sido])} 안에서 비교</a>` : ''}</div>${shelf}${sec}${next}</div>`;
 }
 function summary(u) {
   const L = [`[${full(u)} 기후·에너지 조례 현황] ${D.at.slice(0, 10)} 기준`, ''];
@@ -387,6 +391,12 @@ function summary(u) {
   L.push('출처: 법제처 국가법령정보센터. 자동 분류 결과이므로 원문을 확인하고 사용하세요.');
   return L.join('\n');
 }
+// 시행 예정인 판이면 지금은 무엇이 시행되는지 알려 준다.
+function coming(i, d) {
+  if (!soon(i)) return '';
+  const old = d.h.filter(h => h[2] !== i.s && h[0] <= i.p).at(-1);
+  return `<p class="note">${waiting(i) ? `${dot(i.e)}부터 시행되는 새 조례입니다. 지역별 현황에는 그날부터 셉니다.` : `${dot(i.e)}부터 시행되는 개정판입니다. 그때까지는 바로 전 판이 시행됩니다.${old ? ` <a href="${original(old[2])}" target="_blank" rel="noopener">${dot(old[0])} 판 원문</a>` : ''}`}</p>`;
+}
 function sheetOrd(i, back) {
   const d = window.ORD_DETAIL[i.s], main = Object.keys(i.t)[0];
   const art = (a, hot) => `<div class="art${hot ? '' : ' plain'}"><b>${esc(a[0])}${a[3] ? ' <span class="tag hot">지원 조문</span>' : ''}</b>${a[1].map(l => `<p${/^(\d+|[가-힣])\./.test(l) ? ' class="ho"' : ''}>${esc(l)}</p>`).join('')}</div>`;
@@ -394,15 +404,16 @@ function sheetOrd(i, back) {
   return head(back) + `<div class="sb" data-topic="${i.t[S.t] ? S.t : main}"><h2 id="sheetTitle">${esc(i.n)}</h2>
     <p style="margin-top:8px">${Object.entries(i.t).map(([t, l]) => `<span class="tag">${esc(D.topics[t])}${l === 'aid' ? ': 지원 조항' : l === 'word' ? ': 언급만' : ''}</span>`).join('')}</p>
     <dl class="meta"><dt>지자체</dt><dd>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</dd><dt>담당 부서</dt><dd>${esc(d.d || '확인 안 됨')}${d.tel ? ` <a href="tel:${esc(d.tel)}">${esc(d.tel)}</a>` : ''}</dd>
-    <dt>시행일</dt><dd>${dot(i.e)}</dd>${i.b ? '<dt>지원 문구</dt><dd>단체장이 “지원할 수 있다”고 정함 (재량)</dd>' : ''}${i.i ? `<dt>관련 조항 신설</dt><dd>${dot(i.i)}</dd>` : ''}</dl>
+    <dt>시행일</dt><dd>${dot(i.e)}${soon(i) ? ' (시행 전)' : ''}</dd>${i.b ? '<dt>지원 문구</dt><dd>단체장이 “지원할 수 있다”고 정함 (재량)</dd>' : ''}${i.i ? `<dt>관련 조항 신설</dt><dd>${dot(i.i)}</dd>` : ''}</dl>
     <div class="acts"><a class="btn main" href="${original(i.s)}" target="_blank" rel="noopener">법령정보센터 원문 열기</a><button class="btn" data-pick="${i.s}" aria-pressed="${picks.includes(i.s)}">${picks.includes(i.s) ? '비교에서 빼기' : '비교에 담기'}</button></div>
+    ${coming(i, d)}
     ${d.z ? `<p class="note">법령정보센터에 지금 판의 조문이 비어 있어 ${dot(d.z)} 판의 조문을 보여 줍니다.</p>` : ''}
     ${giftsOf(i).length ? `<h3>지원 항목</h3><p>${giftsOf(i).map(g => `<span class="tag">${esc(D.gifts[g])}</span>`).join('')}</p>` : ''}
     ${changes(i, d)}
     ${etc.length ? `<h3>${giftsOf(i).length ? '그 밖에 담긴 내용' : '담긴 내용'}</h3><p>${etc.map(f => `<span class="tag">${esc(D.features[f])}</span>`).join('')}</p>` : ''}
     ${hot.length ? `<h3>관련 조문</h3>${hot.map(a => art(a, 1)).join('')}` : ''}
     <details${hot.length ? '' : ' open'}><summary>조례 전문 (${d.x.length}개 조)</summary>${d.x.length ? '' : '<p>조문을 읽지 못했습니다. 법령정보센터 원문을 열어 확인해 주세요.</p>'}${d.x.map(a => art(a, a[2].length)).join('')}</details>
-    <h3>제정·개정 이력</h3><ul class="hist">${[...d.h].reverse().map(h => `<li><time>${dot(h[0])}</time><a href="${original(h[2])}" target="_blank" rel="noopener">${esc(h[1])}</a></li>`).join('')}</ul></div>`;
+    <h3>제정·개정 이력</h3><ul class="hist">${[...d.h].reverse().map(h => `<li><time>${dot(h[0])}</time><a href="${original(h[2])}" target="_blank" rel="noopener">${esc(h[1])}</a></li>`).join('')}</ul>${i.a ? '' : '<p class="note">제정 때의 기록은 확인하지 못했습니다. 원문의 연혁에서 볼 수 있습니다.</p>'}</div>`;
 }
 async function sheet() {
   const s = $('#sheet');
@@ -434,7 +445,8 @@ const HELP = [
     <li><b>✕는 ‘지원이 없다’는 뜻이 아닙니다.</b> 조례 없이 국비·도비 사업이나 자체 지침으로 지원하는 곳도 있고, 시도 조례가 시군구 주민에게 적용되기도 합니다.</li>
     <li><b>✓가 많다고 더 잘하는 곳은 아닙니다.</b> 조례에 적힌 항목의 종류만 셌고, 금액이나 대상 규모는 견주지 않습니다.</li>
     <li><b>낱말로 자동 분류한 결과입니다.</b> 흔하지 않은 표현은 놓칠 수 있습니다. 보고서나 제안서에 쓰기 전에 ‘원문 ↗’으로 조문을 확인해 주세요.</li>
-    <li><b>${dot(D.at.slice(0, 10))}에 모은 자료입니다.</b> 그 뒤에 바뀐 조례는 반영되지 않았습니다. 규칙, 교육청 조례, 폐지된 조례는 담지 않았습니다.</li></ul>`],
+    <li><b>${dot(D.at.slice(0, 10))}에 모은 자료입니다.</b> 그 뒤에 바뀐 조례는 반영되지 않았습니다. 규칙, 교육청 조례, 폐지된 조례는 담지 않았습니다.</li>
+    <li><b>공포했지만 시행 전인 조례가 있습니다.</b> 새 조례는 시행일부터 세고, 개정판은 ‘시행 예정’으로 적습니다.</li></ul>`],
   ['step', '네 단계로 자세히 보기', () => `<p>지도의 ‘네 단계로 자세히’를 누르면 ✓를 둘로 나눕니다.</p><dl class="hdl two-col">
     <dt>전용 조례</dt><dd>이름부터 그 주제를 다루는 조례. 예: 폭염ㆍ한파 피해 예방 조례, 에너지 복지 조례</dd>
     <dt>지원 조항</dt><dd>다른 조례에 든 지원 근거. 예: 저소득층 지원 조례의 난방비, 에너지 기본 조례의 에너지 빈곤층 지원 사업</dd>
@@ -556,7 +568,7 @@ document.addEventListener('click', async e => {
 });
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#sheet').addEventListener('close', () => { const h = readHash(); if (h.r || h.o) go({ r: '', o: '' }); opener?.isConnected && opener.focus(); });
-$('#foot').innerHTML = `<ul><li>자료: <a href="https://www.law.go.kr" target="_blank" rel="noopener">법제처 국가법령정보센터</a>, ${dot(D.at.slice(0, 10))} 수집. 해마다 6월과 12월에 갱신합니다. 시행 중인 조례만 담았고 규칙과 교육청 조례는 뺐습니다.</li>
+$('#foot').innerHTML = `<ul><li>자료: <a href="https://www.law.go.kr" target="_blank" rel="noopener">법제처 국가법령정보센터</a>, ${dot(D.at.slice(0, 10))} 수집. 해마다 6월과 12월에 갱신합니다. 폐지된 조례, 규칙, 교육청 조례는 뺐고, 새 조례는 시행일부터 셉니다.</li>
   <li>주제와 담긴 내용은 조례 이름과 조문의 낱말로 자동 분류했습니다. ‘지원 조항’은 돈·물품·서비스를 줄 근거가 되는 조문, ‘언급만’은 계획·책무 등에 말만 나온 조문입니다. ‘찾지 못함’은 조례가 없다는 확정이 아니니, 인용하기 전에 원문을 확인해 주세요.</li>
   <li>표시의 뜻과 해석할 때 주의할 점은 <button class="link" data-help="mark">도움말</button>에 있습니다.</li>
   <li>통합·개편 전 지자체 이름으로 남은 조례는 조례 찾기에만 나오고 지역별 집계에서는 뺐습니다.</li></ul>`;

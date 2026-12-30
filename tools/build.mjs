@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { analyze, articleTopics, TOPICS, FEATURES, GIFTS } from './classify.mjs';
 import { compare, baseVersion } from './diff.mjs';
+import { splitFormer } from './region.mjs';
 import { stamp } from './stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -90,6 +91,8 @@ for (const { seq, org: listed } of found.list) {
     x: doc.articles.map((a, i) => [a.label, a.lines, r.key.find(k => k.i === i)?.topics ?? [], ...(r.key.find(k => k.i === i)?.aid ? [1] : [])]),
   };
 }
+const former = splitFormer(items, units.filter(reborn));
+if (former.length) console.log('개편 전 이름으로 남아 옛 지자체로 돌린 조례:', former.map(i => i.n).join(', '));
 items.sort((a, b) => a.p < b.p ? 1 : -1);
 
 // 화면 구조가 바뀌어 자료가 갑자기 줄었으면 덮어쓰지 않는다.

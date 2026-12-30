@@ -8,6 +8,6 @@
     "update": "node tools/collect.mjs && node tools/build.mjs",
     "build": "node tools/build.mjs",
     "stamp": "node tools/stamp.mjs",
-    "test": "node --test tests/classify.test.mjs tests/diff.test.mjs"
+    "test": "node --test tests/classify.test.mjs tests/diff.test.mjs tests/region.test.mjs"
   }
 }

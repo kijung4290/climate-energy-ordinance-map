@@ -30,6 +30,21 @@ test('임대주택 공동전기료는 일부로 넣고, 노인시설 운영비�
   assert.deepEqual(articleTopics(art('제6조(무더위쉼터 운영)', '취약계층이 쉴 수 있도록 한다.', '1. 전기요금 지원'), '거창군 폭염 조례'), []);
   assert.equal(analyze({ name: '삼척시 재생에너지 이용 가로등 설치 조례', articles: [art('제3조(시장의 책무)', '시장은 에너지복지, 범죄예방 등을 위하여 노력하여야 한다.')] }).topics.energy, undefined);
 });
+test('임대주택 단지의 보안등 요금은 공동전기료로 세고, 거리의 보안등은 뺀다', () => {
+  const of = (name, ...articles) => analyze({ name, articles: [art('제1조(목적)', '저소득 주민의 복지증진을 목적으로 한다.'), ...articles] });
+  const scope = art('제4조(지원범위)', '구청장은 보안등 전기요금 전액을 지원한다.');
+  for (const n of ['대전광역시 대덕구 영구임대아파트 단지 내 보안등 전기요금 지원에 관한 조례', '부산광역시 영도구 영구임대주택단지안의 가로등ㆍ보안등 전기요금 특별지원 조례', '군산시 공공임대주택단지내 보안등 전기요금 지원 조례'])
+    { const r = of(n, scope); assert.deepEqual([r.topics, r.gives], [{ energy: 'aid' }, { energy: ['shared'] }], n); }
+  assert.deepEqual(of('부산광역시 해운대구 영구임대주택 단지 내 가로등 전기요금 특별지원 조례', art('제3조(지원 범위)', '구비지원 범위는 가로등의 전기요금 전액을 부담하는 것으로 한다.')).gives, { energy: ['shared'] });
+  assert.equal(of('목포시 공동주택 보안등 전기요금 지원 조례', scope), null);
+  assert.equal(of('원주시 가로등 및 보안등 설치 조례', art('제3조(지원범위)', '시장은 보안등 전기요금을 부담한다.')), null);
+});
+test('보일러 가동 전기요금은 기기 지원이 아니고, 위안부는 안부 확인이 아니다', () => {
+  const r = analyze({ name: '영천시 영구임대아파트단지 내 공동전기료 지원 조례', articles: [art('제2조(지원대상)', '시장은 다음 각 호의 공동전기료를 지원할 수 있다.', '1. 난방 및 급탕공급을 위한 보일러 가동에 소요되는 전기료', '2. 등록한 일본군 위안부 피해자')] });
+  assert.deepEqual(r.gives, { energy: ['shared'] });
+  assert.deepEqual(r.features, ['cost']);
+  assert.ok(articleFeatures(art('제5조(지원)', '저소득 가구에 보일러를 교체해 주고 안부를 확인한다.')).join() === 'goods,care');
+});
 test('단체장이 지원할 수 있다고 정한 문장만 재량 지원으로 본다', () => {
   assert.equal(discretionary([art('제4조(지원)', '① 신청인은 지원금을 신청할 수 있다. 시장은 냉방비를 지원할 수 있다.')]), true);
   assert.equal(discretionary([art('제4조(지원)', '신청인은 지원금을 신청할 수 있다. 시장은 명부를 관리하여야 한다.')]), false);
