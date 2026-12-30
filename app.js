@@ -22,13 +22,14 @@ const pct = u => u.p ? (u.q / u.p * 100).toFixed(1) + '%' : '';
 const giftsOf = i => [...new Set(Object.values(i.g || {}).flat())];
 const short = n => n.length > 2 ? n.slice(0, -1) : n;
 
-let S = {}, picks = [], shown = 50, opener = null;
+let S = {}, picks = [], shown = 50, opener = null, mode = 'ox';
+try { if (localStorage.getItem('ord-mode') === 'step') mode = 'step'; } catch {}
 try { picks = JSON.parse(localStorage.getItem('ord-compare') || '[]').filter(s => ord.has(s)); } catch {}
 const F = { q: '', sido: '', lv: '', feat: '', sort: 'new' };
 
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  return { v: ['map', 'trend', 'list', 'peers', 'compare'].includes(p.get('v')) ? p.get('v') : 'map', t: D.topics[p.get('t')] ? p.get('t') : 'energy', r: unit.has(p.get('r')) ? p.get('r') : '', o: ord.has(p.get('o')) ? p.get('o') : '', p: unit.has(p.get('p')) ? p.get('p') : '' };
+  return { v: ['map', 'trend', 'list', 'peers', 'compare'].includes(p.get('v')) ? p.get('v') : 'map', t: D.topics[p.get('t')] ? p.get('t') : 'energy', r: unit.has(p.get('r')) ? p.get('r') : '', o: ord.has(p.get('o')) ? p.get('o') : '', p: unit.has(p.get('p')) ? p.get('p') : '', g: p.get('g') === 'sido' ? 'sido' : '' };
 }
 const link = c => '#' + new URLSearchParams(Object.entries({ ...S, ...c }).filter(([, v]) => v));
 // 화면 상태(S)는 hashchange 뒤에야 바뀌므로, 이동할 때는 지금 주소를 기준으로 삼는다.
@@ -50,6 +51,12 @@ function detail(sido) {
 const original = s => `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${s}`;
 // 조례를 열지 않고도 법령정보센터 원문으로 바로 간다.
 const source = i => `<a class="src" href="${original(i.s)}" target="_blank" rel="noopener" aria-label="${esc(i.n)} 원문 새 창으로 열기">원문 <span aria-hidden="true">↗</span></a>`;
+// 있고 없음 표시: 파란 ✓는 있음, 빨간 ✕는 찾지 못함. 색을 가리기 어려워도 모양으로 읽는다.
+const yes = l => l === 'own' || l === 'aid';
+const tick = '<i class="m" aria-hidden="true"></i>';
+const mark = (y, text = y ? '있음' : '찾지 못함') => `<span class="ox ${y ? 'yes' : 'no'}">${tick}${esc(text)}</span>`;
+const dotMark = (y, label = y ? '있음' : '찾지 못함') => `<span class="ox only ${y ? 'yes' : 'no'}" role="img" aria-label="${esc(label)}">${tick}</span>`;
+const oxKey = '<p class="oxkey"><span><span class="ox only yes">' + tick + '</span>있음</span><span><span class="ox only no">' + tick + '</span>찾지 못함</span></p>';
 const row = (i, more = '') => `<li><button class="row" data-ord="${i.s}"><strong>${esc(i.n)}</strong><time>${dot(i.p)}</time>
   <small>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</small><small>${esc(i.k)}</small></button>${source(i)}${more}</li>`;
 // 목록에서 단계와 지원 항목을 바로 알아보게
@@ -75,19 +82,25 @@ function findUnit(text) {
 const steps4 = t => deep(t)
   ? [['own', '전용 조례', '이 주제만 다루는 조례'], ['aid', '지원 조항', t === 'energy' ? '다른 조례나 임대주택 공동전기료' : '다른 조례에 지원 근거가 있음'], ['word', '언급만', '계획·책무에 낱말만 나옴'], ['none', '찾지 못함', '관련 조례를 찾지 못함']]
   : [['own', '조례 있음', '이 주제를 다루는 조례'], ['none', '찾지 못함', '관련 조례를 찾지 못함']];
+// 지도는 '있고 없음' 두 가지로 먼저 보여 주고, 취약계층 주제는 네 단계로도 볼 수 있다. '언급만'은 지원 근거가 아니어서 찾지 못함에 넣는다.
+const plainMode = t => !deep(t) || mode === 'ox';
+const stepsOf = t => plainMode(t)
+  ? [['yes', '있음', deep(t) ? '전용 조례나 지원 조항이 있음' : '이 주제를 다루는 조례가 있음'], ['no', '찾지 못함', deep(t) ? '계획·책무에 언급만 있는 곳 포함' : '관련 조례를 찾지 못함']]
+  : steps4(t);
+const tone = (t, l) => plainMode(t) ? (yes(l) ? 'yes' : 'no') : l;
 // 하나라도 빠졌으면 100%, 하나라도 있으면 0%로 반올림하지 않는다.
 const share = (n, all) => n && n < all ? Math.min(99, Math.max(1, Math.round(n / all * 100))) : n ? 100 : 0;
 // 한 줄짜리 100% 막대. 합계가 항상 전체와 같다.
-const stackBar = (t, count, all, who) => `<div class="track">${steps4(t).filter(([k]) => count[k]).map(([k, n]) => `<i class="${k}" style="width:calc(${count[k] / all * 100}% - 2px)" data-tip="${count[k]}곳|${esc(who)} ${n} (${share(count[k], all)}%)"></i>`).join('')}</div>`;
-const tally = (us, t) => { const c = { own: 0, aid: 0, word: 0, none: 0 }; for (const u of us) c[level(u.id, t)]++; return c; };
+const stackBar = (t, count, all, who) => `<div class="track">${stepsOf(t).filter(([k]) => count[k]).map(([k, n]) => `<i class="${k}" style="width:calc(${count[k] / all * 100}% - 2px)" data-tip="${count[k]}곳|${esc(who)} ${n} (${share(count[k], all)}%)"></i>`).join('')}</div>`;
+const tally = (us, t) => { const c = { own: 0, aid: 0, word: 0, none: 0 }; for (const u of us) c[level(u.id, t)]++; c.yes = c.own + c.aid; c.no = c.word + c.none; return c; };
 
 function viewMap() {
-  const t = S.t, n = tally(D.units, t), all = D.units.length, L = steps4(t);
+  const t = S.t, n = tally(D.units, t), all = D.units.length, L = stepsOf(t);
   const block = s => {
     const us = D.units.filter(u => u.sido === s), head = us.find(u => !u.name), kids = us.filter(u => u.name);
     const c = tally(kids, t), l = level(head.id, t);
-    return `<section class="sido" style="grid-area:${AREA[s] || 'auto'}"><h2><button class="${l}" data-region="${head.id}" data-tip="${esc(s)}|${LEVEL[l]}" aria-label="${esc(s)} 본청, ${LEVEL[l]}">${esc(s)}</button>${kids.length ? `<span>${kids.length}곳 중 ${c.own + c.aid}곳</span>` : ''}</h2>
-      ${kids.length ? `<div class="tiles">${kids.map(u => { const v = level(u.id, t); return `<button class="${v}" data-region="${u.id}" data-tip="${esc(u.name)}|${LEVEL[v]}" aria-label="${esc(u.name)}, ${LEVEL[v]}">${esc(short(u.name))}</button>`; }).join('')}</div>` : ''}</section>`;
+    return `<section class="sido" style="grid-area:${AREA[s] || 'auto'}"><h2><button class="${tone(t, l)}" data-region="${head.id}" data-tip="${esc(s)} 본청|${LEVEL[l]}" aria-label="${esc(s)} 본청, ${LEVEL[l]}">${tick}${esc(s)}</button>${kids.length ? `<span>${kids.length}곳 중 <b>${c.yes}곳</b></span>` : ''}</h2>
+      ${kids.length ? `<div class="tiles">${kids.map(u => { const v = level(u.id, t); return `<button class="${tone(t, v)}" data-region="${u.id}" data-tip="${esc(u.name)}|${LEVEL[v]}" aria-label="${esc(u.name)}, ${LEVEL[v]}">${tick}${esc(short(u.name))}</button>`; }).join('')}</div>` : ''}</section>`;
   };
   const mid = ['세종특별자치시', '대전광역시'];
   // 시도별: 지원 근거가 있는 시군구 비율이 높은 순
@@ -102,16 +115,17 @@ function viewMap() {
     <section class="hero"><div><h2 class="lead">전국 지자체 ${all}곳 가운데 <em>${n.none + n.word}곳</em>에서는 ${esc(D.topics[t])} ${deep(t) ? '근거를' : '조례를'} 찾지 못했습니다</h2>
       <p class="note">${deep(t) ? `이 가운데 ${n.word}곳은 계획이나 책무에 낱말만 나옵니다. ` : ''}지역을 누르면 그 지자체의 조례만 모아 보여 줍니다.</p>
       <form class="find" id="find"><input type="search" list="names" id="regionQ" placeholder="지역 이름 (예: 원주시)" aria-label="지역 이름">${names}<button class="btn main">보기</button></form></div>${img('park-11')}</section>
-    <section class="clay levels" aria-label="전국 단계별 지자체 수">
+    <section class="clay levels${plainMode(t) ? ' two-way' : ''}" aria-label="전국 지자체 수">
+      ${deep(t) ? `<div class="mode" role="group" aria-label="지도 보는 방법"><button data-mode="ox" aria-pressed="${mode === 'ox'}">있고 없음</button><button data-mode="step" aria-pressed="${mode === 'step'}">네 단계로 자세히</button></div>` : ''}
       <div class="seg">${L.filter(([k]) => n[k]).map(([k, name]) => `<i class="${k}" style="flex-grow:${n[k]}" data-tip="${n[k]}곳|${name} (${share(n[k], all)}%)">${n[k] / all > .06 ? share(n[k], all) + '%' : ''}</i>`).join('')}</div>
-      <div class="keys" role="group" aria-label="지도에서 한 단계만 보기">${L.map(([k, name, sub]) => `<button data-level="${k}" aria-pressed="false"><i class="${k}"></i><div><strong>${n[k]}곳</strong><span>${name}</span><small>${sub}</small></div></button>`).join('')}</div>
+      <div class="keys" role="group" aria-label="지도에서 한 단계만 보기">${L.map(([k, name, sub]) => `<button data-level="${k}" aria-pressed="false"><i class="${k}">${tick}</i><div><strong>${n[k]}곳</strong><span>${name}</span><small>${sub}</small></div></button>`).join('')}</div>
     </section>
-    <div class="map">${D.sidos.filter(s => !mid.includes(s)).map(block).join('')}<div class="stack" style="grid-area:dj">${mid.map(block).join('')}</div></div>
+    <div class="map${plainMode(t) ? ' two-way' : ''}">${D.sidos.filter(s => !mid.includes(s)).map(block).join('')}<div class="stack" style="grid-area:dj">${mid.map(block).join('')}</div></div>
     <div class="two even">
       <section class="panel"><h2>${deep(t) ? '지원 근거가 있는 시군구 비율' : '조례가 있는 시군구 비율'}</h2><p class="note">시도마다 시군구를 100%로 놓고 단계를 나눴습니다. 오른쪽 숫자는 ${deep(t) ? '전용 조례와 지원 조항을 더한' : '조례가 있는'} 비율입니다.</p>
         <div class="legend" aria-hidden="true">${L.map(([k, name]) => `<span><i class="${k}"></i>${name}</span>`).join('')}</div>
         <div class="hbs">${areas.map(a => `<div class="hb"><span>${SIDO[a.s] || esc(a.s)}</span>${stackBar(t, a.c, a.all, SIDO[a.s] || a.s)}<b>${a.pct}%</b></div>`).join('')}</div>
-        <details><summary>표로 보기</summary><div class="scroll"><table class="cmp" style="min-width:0"><thead><tr><th>시도</th>${L.map(([, name]) => `<th>${name}</th>`).join('')}</tr></thead><tbody>${areas.map(a => `<tr><th scope="row">${esc(a.s)}</th>${L.map(([k]) => `<td>${a.c[k]}곳</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></section>
+        <details><summary>표로 보기</summary><div class="scroll"><table class="cmp" style="min-width:0"><thead><tr><th>시도</th>${steps4(t).map(([, name]) => `<th>${name}</th>`).join('')}</tr></thead><tbody>${areas.map(a => `<tr><th scope="row">${esc(a.s)}</th>${steps4(t).map(([k]) => `<td>${a.c[k]}곳</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></section>
       <div class="col-stack">${deep(t) ? `<section class="panel"><h2>조례에 적힌 지원 항목</h2><p class="note">전용 조례와 지원 조항에 그 항목이 적힌 지자체 수입니다. 한 곳이 여러 항목에 들어갈 수 있습니다.</p>
         <div class="hbs" style="--name:188px">${gifts.map(([g, name, c]) => `<div class="hb" data-tip="${c}곳|${esc(name)} (전국 ${share(c, all)}%)"><span>${img('icon-' + GIFT_ICON[g])}${esc(name)}</span><div class="track">${c ? `<i class="fill" style="width:${c / most * 100}%"></i>` : ''}</div><b>${c}곳</b></div>`).join('')}</div></section>` : `<section class="panel"><h2>최근 공포된 조례</h2><ul class="rows" style="margin-top:8px">${D.items.filter(i => i.t[t] && !i.l).slice(0, 5).map(i => row(i)).join('')}</ul></section>`}${kindPanel}</div>
     </div>`;
@@ -220,11 +234,20 @@ async function viewCompare() {
   $('#main').innerHTML = wait;
   try { await Promise.all(c.map(i => detail(i.sd))); } catch (e) { $('#main').innerHTML = `<p class="empty">${esc(e.message)} 새로고침해 주세요.</p>`; return; }
   if (S.v !== 'compare') return;
-  const tr = (h, f) => `<tr><th scope="row">${h}</th>${c.map(i => `<td>${f(i)}</td>`).join('')}</tr>`;
-  $('#main').innerHTML = `<h2 class="lead">조례 ${c.length}개를 나란히 비교합니다</h2><div class="scroll"><table class="cmp"><thead><tr><td></td>${c.map(i => `<th scope="col"><button class="link" data-ord="${i.s}">${esc(i.n)}</button><br><small>${esc(i.o)}</small><br>${source(i)} <button class="link" data-drop="${i.s}" aria-label="${esc(i.n)} 비교에서 빼기" style="font-size:14px;font-weight:400">빼기</button></th>`).join('')}</tr></thead><tbody>
-    ${tr('제정일', i => dot(i.a))}${tr('최근 공포일', i => `${dot(i.p)} ${esc(i.k)}`)}${tr('‘지원할 수 있다’ 문구', i => i.b ? '<span class="y">있음</span>' : '<span class="n">찾지 못함</span>')}
+  const tr = (h, f, cls = '') => `<tr${cls && ` class="${cls}"`}><th scope="row">${h}</th>${c.map(i => `<td>${f(i)}</td>`).join('')}</tr>`;
+  // 항목마다 조례 사이에 차이가 나는지 보고, 다른 것부터 늘어놓는다.
+  const checks = [['‘지원할 수 있다’ 문구', i => !!i.b], ...Object.entries(D.features).map(([k, n]) => [n, i => i.f.includes(k)])].map(([n, f]) => [n, f, c.filter(f).length]);
+  const diff = checks.filter(x => x[2] && x[2] < c.length), same = checks.filter(x => x[2] === c.length), none = checks.filter(x => !x[2]);
+  const group = (title, list, cls) => list.length ? `<tbody class="${cls}"><tr class="grp"><th scope="rowgroup" colspan="${c.length + 1}">${title} <b>${list.length}개</b></th></tr>${list.map(([n, f]) => tr(esc(n), i => dotMark(f(i)))).join('')}</tbody>` : '';
+  const place = i => esc(i.o.split(' ').slice(1).join(' ') || i.o);
+  const top = i => `<th scope="col"><strong>${place(i)}</strong><button class="link" data-ord="${i.s}">${esc(i.n)}</button><button class="link drop" data-drop="${i.s}" aria-label="${esc(i.n)} 비교에서 빼기">빼기</button></th>`;
+  $('#main').innerHTML = `<h2 class="lead">${c.length < 2 ? '조례를 하나 더 담으면 차이를 견줄 수 있습니다' : diff.length ? `조례 ${c.length}개를 견주니 <em>${diff.length}가지</em>가 다릅니다` : `조례 ${c.length}개에 담긴 내용이 모두 같습니다`}</h2>
+    ${oxKey}<div class="scroll"><table class="cmp oxt" style="--n:${c.length}"><thead><tr><td></td>${c.map(top).join('')}</tr></thead>
+    ${c.length > 1 ? group('차이가 나는 항목', diff, 'differ') + group('모두 있는 항목', same, '') + group('모두 찾지 못한 항목', none, '') : group('있는 항목', same, '') + group('찾지 못한 항목', none, '')}</table></div>
+    <h2 class="lead sub">날짜와 조문</h2>
+    <div class="scroll"><table class="cmp"><thead><tr><td></td>${c.map(i => `<th scope="col">${esc(i.n)}<br><small>${esc(i.o)}</small><br>${source(i)}</th>`).join('')}</tr></thead><tbody>
+    ${tr('제정일', i => dot(i.a))}${tr('최근 공포일', i => `${dot(i.p)} ${esc(i.k)}`)}
     ${tr('지원 항목', i => giftsOf(i).length ? giftsOf(i).map(g => `<span class="tag">${esc(D.gifts[g])}</span>`).join('') : '<span class="n">찾지 못함</span>')}
-    ${Object.entries(D.features).map(([k, n]) => tr(esc(n), i => i.f.includes(k) ? '<span class="y">있음</span>' : '<span class="n">찾지 못함</span>')).join('')}
     ${tr('관련 조문', i => { const x = window.ORD_DETAIL[i.s].x.filter(a => a[2].length); return x.length ? x.slice(0, 6).map(a => `<p><b>${esc(a[0])}</b><br>${esc(gist(a[1]))}</p>`).join('') : '<span class="n">조례 전문을 열어 확인해 주세요.</span>'; })}
     </tbody></table></div>`;
 }
@@ -245,18 +268,31 @@ function viewPeers() {
   if (!id) try { id = localStorage.getItem('ord-home') || ''; } catch {}
   const u = unit.get(id), form = `<form class="find" id="pfind"><input type="search" list="names" id="peerQ" placeholder="지역 이름 (예: 원주시)" aria-label="비교할 지역 이름" value="">${names}<button class="btn main">${u ? '지역 바꾸기' : '비교하기'}</button></form>`;
   const bind = () => { $('#pfind').onsubmit = e => { e.preventDefault(); const x = findUnit($('#peerQ').value); if (x) go({ p: x.id }); }; };
-  if (!u || !u.p) { $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">인구가 비슷한 지역과 견줘 보세요</h2><p class="note">지역을 고르면 인구가 가장 비슷한 같은 단위의 지자체 8곳과 조례를 견줍니다.</p>${form}</div>${img('park-2')}</section>`; return bind(); }
+  if (!u || !u.p) { $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">우리 지역에 있고 없는 것을 견줘 보세요</h2><p class="note">지역을 고르면 인구가 가장 비슷한 8곳이나 같은 시도의 다른 시군구와 조례를 견줍니다.</p>${form}</div>${img('park-2')}</section>`; return bind(); }
   try { localStorage.setItem('ord-home', u.id); } catch {}
-  const ps = peersOf(u), home = giftMap(u.id), maps = new Map([[u.id, home], ...ps.map(x => [x.id, giftMap(x.id)])]), G = Object.entries(D.gifts);
-  const me = u.name || u.sido, kind = { 시도: '시도', 시: '시', 군: '군', 구: '자치구' }[kindOf(u)];
-  const gaps = G.map(([g, n]) => [n, ps.filter(x => maps.get(x.id)[g]).length, g]).filter(([, c, g]) => !home[g] && c * 2 >= ps.length).sort((a, b) => b[1] - a[1]);
-  const lv = (x, t) => { const l = level(x.id, t); return `<span class="badge ${l}">${LEVEL[l].replace(' 있음', '')}</span>`; };
-  const line = x => `<tr${x === u ? ' class="me"' : ''}><th scope="row"><button class="link" data-region="${x.id}">${esc(x.name || x.sido)}</button>${x.name ? `<small>${esc(x.sido)}</small>` : ''}</th><td class="num">${x.p.toLocaleString()}명</td><td class="num">${pct(x)}</td><td data-topic="energy">${lv(x, 'energy')}</td><td data-topic="vulnerable">${lv(x, 'vulnerable')}</td>
-    ${G.map(([g, n]) => { const i = maps.get(x.id)[g]; return `<td class="dot">${i ? `<button data-ord="${i.s}" aria-label="${esc(x.name || x.sido)} ${esc(n)}: ${esc(i.n)} 열기" title="${esc(i.n)}">있음</button>` : '<span class="n"><span class="vh">찾지 못함</span></span>'}</td>`; }).join('')}</tr>`;
-  $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">${gaps.length ? `비슷한 지역 ${ps.length}곳 가운데 <em>${gaps[0][1]}곳</em>에 있는 ‘${esc(gaps[0][0])}’ 지원 근거를 ${esc(me)}에서는 찾지 못했습니다` : `${esc(me)}, 인구가 비슷한 ${kind} ${ps.length}곳과 견주면`}</h2>
-    <p class="note">${gaps.length > 1 ? `절반 넘는 곳에 있지만 ${esc(me)}에서 찾지 못한 항목이 더 있습니다: ${gaps.slice(1).map(([n, c]) => `${esc(n)}(${c}곳)`).join(', ')}. ` : gaps.length ? '' : '비슷한 지역 절반 이상에 있는 지원 항목은 모두 찾았습니다. '}인구가 가장 비슷한 ${kind} ${ps.length}곳을 골랐습니다. ‘있음’을 누르면 근거 조례가 열리고, 움푹 팬 칸은 찾지 못한 항목입니다.</p>${form}</div>${img(gaps.length ? 'park-11' : 'park-12')}</section>
-    <div class="scroll"><table class="cmp peers"><thead><tr><th scope="col">지역</th><th scope="col">인구</th><th scope="col">65세 이상</th><th scope="col">에너지 지원</th><th scope="col">기후 취약계층 보호</th>${G.map(([, n]) => `<th scope="col">${esc(n)}</th>`).join('')}</tr></thead><tbody>${[u, ...ps].map(line).join('')}</tbody><tfoot><tr><th scope="row" colspan="5">비슷한 지역 ${ps.length}곳 가운데 있는 곳</th>${G.map(([g]) => { const c = ps.filter(x => maps.get(x.id)[g]).length; return `<td class="num">${c}곳<div class="meter"><i style="width:${c / ps.length * 100}%"></i></div></td>`; }).join('')}</tr></tfoot></table></div>
-    <p class="note">인구: 행정안전부 주민등록 인구통계, ${esc(D.month.replace('-', '년 '))}월. 지원 항목은 전용 조례와 지원 조항에 적힌 것만 셌고, 계획이나 책무에 낱말만 나온 것은 뺐습니다.</p>`;
+  const kin = D.units.filter(x => x !== u && x.sido === u.sido && x.name), inside = S.g === 'sido' && kin.length > 0;
+  const ps = inside ? kin : peersOf(u), G = Object.entries(D.gifts), me = u.name || u.sido, kind = { 시도: '시도', 시: '시', 군: '군', 구: '자치구' }[kindOf(u)];
+  const who = inside ? `${SIDO[u.sido]} ${u.name ? '다른 ' : ''}시군구` : '비슷한 지역', maps = new Map([u, ...ps].map(x => [x.id, giftMap(x.id)]));
+  // 견주는 항목: 취약계층 두 주제의 지원 근거와 지원 항목
+  const cols = [['energy', '에너지 지원 근거', x => yes(level(x.id, 'energy'))], ['vulnerable', '취약계층 보호 근거', x => yes(level(x.id, 'vulnerable'))], ...G.map(([g, n]) => [g, n, x => !!maps.get(x.id)[g]])]
+    .map(([k, n, f]) => ({ k, n, f, mine: f(u), c: ps.filter(f).length }));
+  const lack = cols.filter(x => !x.mine && x.c).sort((a, b) => b.c - a.c), have = cols.filter(x => x.mine).sort((a, b) => a.c - b.c), top = lack[0], big = lack.filter(x => x.c * 2 >= ps.length);
+  const bar = x => `<li><span class="ox only ${x.mine ? 'yes' : 'no'}">${tick}</span><span>${esc(x.n)}</span><div class="track"><i class="fill" style="width:${x.c / ps.length * 100}%"></i></div><b>${ps.length}곳 중 ${x.c}곳</b></li>`;
+  const cell = (x, { k, n, f, mine }) => {
+    const y = f(x), gap = x !== u && y && !mine ? ' class="gap"' : '', name = esc(x.name || x.sido);
+    if (k === 'energy' || k === 'vulnerable') return `<td${gap}>${dotMark(y, `${n} ${y ? '있음' : '찾지 못함'}`)}<small>${LEVEL[level(x.id, k)].replace(' 있음', '')}</small></td>`;
+    const i = maps.get(x.id)[k];
+    return `<td${gap}>${i ? `<button class="ox only yes" data-ord="${i.s}" aria-label="${name} ${esc(n)} 있음: ${esc(i.n)} 열기" title="${esc(i.n)}">${tick}</button>` : dotMark(false)}</td>`;
+  };
+  const line = x => `<tr${x === u ? ' class="me"' : ''}><th scope="row"><button class="link" data-region="${x.id}">${esc(x.name || x.sido)}</button><small>${x.name && !inside ? esc(SIDO[x.sido]) + ' · ' : ''}${x.p ? x.p.toLocaleString() + '명' : ''}</small></th>${cols.map(k => cell(x, k)).join('')}</tr>`;
+  $('#main').innerHTML = `<section class="hero"><div><h2 class="lead">${top ? `${esc(who)} ${ps.length}곳 가운데 <em>${top.c}곳</em>에 있는 <span class="nb">‘${esc(top.n)}’</span>, ${esc(me)}에서는 찾지 못했습니다` : `${esc(who)}에 있는 항목이 ${esc(me)}에도 모두 있습니다`}</h2>
+    <p class="note">${inside ? `${esc(u.sido)}의 ${u.name ? '다른 ' : ''}시군구 ${ps.length}곳과 견줬습니다.` : `인구가 가장 비슷한 ${kind} ${ps.length}곳과 견줬습니다.`} ${big.length > 1 ? `절반 넘는 곳에 있지만 찾지 못한 항목이 ${big.length}개입니다.` : ''}</p>${form}
+    ${kin.length ? `<div class="mode" role="group" aria-label="견줄 지역"><a href="${link({ g: '' })}"${inside ? '' : ' aria-current="true"'}>인구 비슷한 ${kind} 8곳</a><a href="${link({ g: 'sido' })}"${inside ? ' aria-current="true"' : ''}>${esc(SIDO[u.sido])} ${u.name ? '다른 ' : ''}시군구 ${kin.length}곳</a></div>` : ''}</div>${img(lack.length ? 'park-11' : 'park-12')}</section>
+    <div class="two even gaps"><section class="panel"><h2>다른 곳에 있지만 ${esc(me)}에서 찾지 못한 것 <b>${lack.length}개</b></h2>${lack.length ? `<ul class="vs">${lack.map(bar).join('')}</ul>` : '<p class="note">없습니다.</p>'}</section>
+      <section class="panel"><h2>${esc(me)}에 있는 것 <b>${have.length}개</b></h2>${have.length ? `<ul class="vs">${have.map(bar).join('')}</ul><p class="note">막대가 짧을수록 다른 곳에 드문 항목입니다.</p>` : '<p class="note">찾지 못했습니다.</p>'}</section></div>
+    <h2 class="lead sub">지역별로 있고 없음</h2>${oxKey}
+    <div class="scroll"><table class="cmp peers"><thead><tr><th scope="col">지역</th>${cols.map(x => `<th scope="col">${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${[u, ...ps].map(line).join('')}</tbody><tfoot><tr><th scope="row">있는 곳 (${ps.length}곳 중)</th>${cols.map(x => `<td class="num">${x.c}곳<div class="meter"><i style="width:${x.c / ps.length * 100}%"></i></div></td>`).join('')}</tr></tfoot></table></div>
+    <p class="note">노란 칸은 ${esc(me)}에서 찾지 못했지만 그 지역에는 있는 항목입니다. ✓를 누르면 근거 조례가 열립니다. 인구: 행정안전부 주민등록 인구통계, ${esc(D.month.replace('-', '년 '))}월. 지원 항목은 전용 조례와 지원 조항에 적힌 것만 셌고, 계획이나 책무에 낱말만 나온 것은 뺐습니다.</p>`;
   bind();
 }
 
@@ -323,9 +359,10 @@ function sheetRegion(u) {
     return `<section class="st" data-topic="${t}"><header><span>${esc(n)}</span><span class="badge ${l}">${LEVEL[l]}</span></header>
       ${its.length ? `<ul class="rows">${its.map(i => row(i, where(i, t))).join('')}</ul>` : ''}</section>`;
   }).join('');
-  const has = giftMap(u.id);
-  const shelf = `<h3>지원 항목 한눈에</h3><ul class="shelf" style="margin-top:0">${Object.entries(D.gifts).map(([g, n]) => `<li class="${has[g] ? '' : 'off'}">${img('icon-' + GIFT_ICON[g])}${esc(n)}<small>${has[g] ? '근거 있음' : '찾지 못함'}</small></li>`).join('')}</ul><h3>주제별 조례</h3>`;
-  return head() + `<div class="sb"><h2 id="sheetTitle" class="place">${img('icon-location')}${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.${u.p ? ` 인구 ${u.p.toLocaleString()}명, 65세 이상 ${pct(u)}.` : ''}</p><div class="acts"><button class="btn main" data-print="${u.id}">A4 한 장 인쇄</button><button class="btn" data-copy="${u.id}">현황 요약 복사</button><a class="btn" href="${link({ v: 'peers', p: u.id, r: '', o: '' })}">비슷한 지역과 비교</a></div>${shelf}${sec}</div>`;
+  const has = giftMap(u.id), kids = D.units.some(x => x.sido === u.sido && x.name && x !== u);
+  const four = `<ul class="four">${Object.entries(D.topics).map(([t, n]) => { const l = level(u.id, t); return `<li class="${yes(l) ? 'yes' : 'no'}">${tick}<span>${esc(n)}</span><small>${deep(t) ? LEVEL[l].replace(' 있음', '') : yes(l) ? '조례 있음' : LEVEL[l]}</small></li>`; }).join('')}</ul>`;
+  const shelf = `<h3>지원 항목 한눈에</h3><ul class="shelf" style="margin-top:0">${Object.entries(D.gifts).map(([g, n]) => `<li class="${has[g] ? '' : 'off'}">${img('icon-' + GIFT_ICON[g])}${esc(n)}${mark(has[g])}</li>`).join('')}</ul><h3>주제별 조례</h3>`;
+  return head() + `<div class="sb"><h2 id="sheetTitle" class="place">${img('icon-location')}${esc(full(u))}</h2><p class="note">이 지자체의 조례 ${mine.length}개입니다.${u.p ? ` 인구 ${u.p.toLocaleString()}명, 65세 이상 ${pct(u)}.` : ''}</p>${four}<div class="acts"><button class="btn main" data-print="${u.id}">A4 한 장 인쇄</button><button class="btn" data-copy="${u.id}">현황 요약 복사</button><a class="btn" href="${link({ v: 'peers', p: u.id, g: '', r: '', o: '' })}">비슷한 지역과 비교</a>${kids ? `<a class="btn" href="${link({ v: 'peers', p: u.id, g: 'sido', r: '', o: '' })}">${esc(SIDO[u.sido])} 안에서 비교</a>` : ''}</div>${shelf}${sec}</div>`;
 }
 function summary(u) {
   const L = [`[${full(u)} 기후·에너지 조례 현황] ${D.at.slice(0, 10)} 기준`, ''];
@@ -415,7 +452,7 @@ function render() {
   document.body.dataset.topic = S.t;
   for (const a of document.querySelectorAll('nav a')) { a.dataset.view === S.v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); a.href = '#' + new URLSearchParams({ v: a.dataset.view, t: S.t }); }
   $('#topics').hidden = S.v === 'compare' || S.v === 'peers';
-  if (old.v !== S.v || old.t !== S.t || (S.v === 'peers' && old.p !== S.p)) {
+  if (old.v !== S.v || old.t !== S.t || (S.v === 'peers' && (old.p !== S.p || old.g !== S.g))) {
     shown = 50;
     $('#topics').innerHTML = Object.entries(D.topics).map(([t, n]) => `<button data-topic="${t}" aria-pressed="${t === S.t}">${esc(n)}</button>`).join('');
     const tp = $('#topics'), pressed = tp.querySelector('[aria-pressed=true]'); tp.scrollLeft = pressed.offsetLeft - tp.offsetLeft - 16;
@@ -440,7 +477,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (d.region || d.ord) tip.hidden = true;
-  if (d.level) {
+  if (d.mode) { mode = d.mode; try { localStorage.setItem('ord-mode', mode); } catch {} const y = scrollY; viewMap(); scrollTo(0, y); $(`[data-mode=${mode}]`).focus(); }
+  else if (d.level) {
     // 단계 단추: 지도에서 그 단계만 또렷하게
     const m = $('.map'), on = m.dataset.hl !== d.level;
     if (on) m.dataset.hl = d.level; else delete m.dataset.hl;
