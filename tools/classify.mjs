@@ -15,7 +15,12 @@ const ENERGY_POOR = /에너지\s*(이용\s*)?(취약|빈곤|소외)|에너지\s*
 const HEAT_COST = /(냉|난)방\s*비|난방\s*연료|난방유|연료비|전기\s*(요금|료)|(?<!무)연탄/;
 // 목적·정의·원칙에 낱말만 나온 것은 조항이 있다고 보지 않는다.
 const PREAMBLE = /\((목적|정의|용어의?\s*정의|기본\s*(원칙|이념|방향)|다른\s*(조례|법령)[^)]*|적용\s*범위)\)/;
+// '저소득층 에너지 지원 사업', '취약계층 등 전력효율향상사업'처럼 '에너지 취약계층'이라는 말 없이 대상과 지원을 함께 적은 항목
+const ENERGY_AID = /(저소득\s*(층|가구|주민)|취약\s*(계층|가구)|차상위(계층)?|빈곤층|소외\s*계층)[^.]{0,14}(에너지|전력|가스)\s*[^.]{0,8}(지원|보급|개선|향상|충전|안전\s*시설)/;
 const CLIMATE_POOR = /기후\s*(위기|변화|재난)?[^.]{0,14}취약\s*(계층|집단|가구|주민|한\s*계층)|(폭염|한파)[^.]{0,20}취약\s*(계층|집단|가구|주민)|취약\s*계층[^.]{0,20}(폭염|한파)/;
+
+// 저소득·취약계층을 돕는 조례는 대상이 이름에 있어, 조문에는 '폭염 대비 물품'처럼 대상 없이 적힌다.
+const HEAT_WAVE = /폭염|한파/;
 
 export function nameTopics(rawName) {
   const n = norm(rawName);
@@ -40,9 +45,9 @@ export function articleTopics(article, name = '') {
   // 「○○시 에너지 복지 조례」처럼 다른 법규 이름을 인용한 부분은 지우고 본다.
   const s = norm(article.label + ' ' + article.lines.join(' ')).replace(/「[^」]*」/g, '');
   const t = [];
-  if (ENERGY_POOR.test(s) || POOR.test(s) && !FACILITY.test(norm(name)) && !/쉼터/.test(article.label) && article.lines.some(l => householdCost(norm(l)))) t.push('energy');
+  if (ENERGY_POOR.test(s) || article.lines.some(l => parts(norm(l).replace(/「[^」]*」/g, '')).some(p => ENERGY_AID.test(p))) || POOR.test(s) && !FACILITY.test(norm(name)) && !/쉼터/.test(article.label) && article.lines.some(l => householdCost(norm(l)))) t.push('energy');
   if (!t.length && SHARED_POWER.test(norm(name)) && /전기\s*(요금|료)/.test(s) && /지원\s*(대상|내용|범위|사항|기준|할\s*수|한다|하여야)/.test(s) && !/준용|감독|청구|신청|준수|변경/.test(article.label)) t.push('energy');
-  if (CLIMATE_POOR.test(s)) t.push('vulnerable');
+  if (CLIMATE_POOR.test(s) || POOR.test(norm(name)) && !FACILITY.test(norm(name)) && HEAT_WAVE.test(s)) t.push('vulnerable');
   return t;
 }
 
@@ -51,7 +56,7 @@ export const FEATURES = {
   survey: ['실태조사', /실태\s*조사/],
   plan: ['계획 수립', /(계획|대책)[^.]{0,30}(수립|세워)/],
   cost: ['냉난방비·에너지 비용', /(냉|난)방비|전기\s*요금|연료비|에너지\s*(비용|요금)|(?<!무)연탄|바우처|에너지\s*이용권|난방유/],
-  goods: ['냉난방 기기·물품', /(냉방|난방|냉·난방|냉난방|방한|폭염|한파)[^.]{0,8}(기기|기구|용품|물품|장비)|선풍기|에어컨|보일러|(물품|용품)[^.]{0,8}(지원|지급|보급)/],
+  goods: ['냉난방 기기·물품', /(냉방|난방|냉·난방|냉난방|방한|폭염|한파)[^.]{0,8}(기기|기구|용품|물품|장비)|선풍기|에어컨|보일러|(물품|용품)[^.]{0,8}(지원|지급|보급)|(폭염|한파|월동)[^.]{0,8}지원\s*물품/],
   housing: ['주거환경·단열 개선', /에너지\s*효율|단열|집수리|주택\s*개량|그린\s*리모델링|쿨\s*루프|차열|주거\s*환경\s*개선|창호/],
   shelter: ['쉼터·저감시설', /쉼터|저감\s*시설|그늘막|대피소/],
   care: ['안부 확인·건강관리', /안부|방문\s*건강|건강\s*관리|돌봄|재난\s*도우미|건강\s*피해|온열\s*질환|한랭\s*질환/],

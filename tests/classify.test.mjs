@@ -73,3 +73,17 @@ test('쉼터 냉난방비와 저감시설 쿨루프는 가구 지원 항목으�
   assert.deepEqual(g('시장은 다음 각 호의 폭염저감시설을 설치할 수 있다.', '1. 쿨루프 등 열 차단 시설'), ['shelter']);
   assert.deepEqual(g('시장은 폭염 취약계층에게 다음 각 호의 사항을 지원할 수 있다.', '1. 냉방기 전기요금', '2. 지붕 차열 도장'), ['cost', 'housing']);
 });
+test('저소득층·취약계층에게 에너지를 지원한다고 풀어 쓴 항목도 지원 조항으로 본다', () => {
+  const of = (label, ...lines) => analyze({ name: '○○시 에너지 기본 조례', articles: [art(label, ...lines)] }).topics.energy;
+  const lead = '① 시장은 에너지 시책 추진에 소요되는 비용의 전부 또는 일부를 예산의 범위에서 지원할 수 있다.';
+  for (const item of ['1. 사회복지시설 및 저소득층 에너지 지원 사업', '2. 취약계층에 대한 에너지 지원 사업', '2. 취약계층 등 전력효율향상사업 (LED 조명기구 개선 등)', '2. 저소득층 등 취약 계층의 가스 안전시설 사업', '4. 저소득층에 대한 에너지 충전사업'])
+    assert.equal(of('제18조(재정지원 등)', lead, item), 'aid', item);
+  assert.equal(of('제18조(재정지원 등)', lead, '1. 신·재생에너지 보급 사업'), undefined);
+  assert.equal(of('제7조(사용료 감면)', '다음 각 호의 사람에게는 에너지 전시관 관람료를 감면한다.', '1. 수급자 및 차상위계층'), undefined);
+  assert.equal(of('제5조(지역에너지 계획)', '시장은 계획을 수립하여야 한다.', '1. 저소득층 에너지 지원에 관한 사항'), 'word');
+});
+test('저소득·취약계층 조례의 폭염·한파 지원은 기후위기 취약계층 보호 조항으로도 본다', () => {
+  const r = analyze({ name: '○○시 저소득 위기가구 생활안정지원 조례', articles: [art('제3조(지원내용)', '저소득 위기가구 지원내용은 다음 각 호와 같다.', '1. 폭염 및 월동대책 지원 물품')] });
+  assert.equal(r.topics.vulnerable, 'aid'); assert.deepEqual(r.gives.vulnerable, ['goods']);
+  assert.equal(analyze({ name: '○○군 기후위기 대응을 위한 탄소중립 기본 조례', articles: [art('제22조(물 관리)', '군수는 가뭄, 폭염 등 자연재해에 대응하는 시책을 추진한다.')] }).topics.vulnerable, undefined);
+});
