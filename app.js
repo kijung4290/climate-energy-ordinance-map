@@ -47,8 +47,11 @@ function detail(sido) {
   });
 }
 
+const original = s => `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${s}`;
+// 조례를 열지 않고도 법령정보센터 원문으로 바로 간다.
+const source = i => `<a class="src" href="${original(i.s)}" target="_blank" rel="noopener" aria-label="${esc(i.n)} 원문 새 창으로 열기">원문 <span aria-hidden="true">↗</span></a>`;
 const row = (i, more = '') => `<li><button class="row" data-ord="${i.s}"><strong>${esc(i.n)}</strong><time>${dot(i.p)}</time>
-  <small>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</small><small>${esc(i.k)}</small></button>${more}</li>`;
+  <small>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</small><small>${esc(i.k)}</small></button>${source(i)}${more}</li>`;
 // 목록에서 단계와 지원 항목을 바로 알아보게
 const brief = i => deep(S.t) ? `<p class="hint"><span class="badge ${i.t[S.t]}">${LEVEL[i.t[S.t]].replace(' 있음', '')}</span> ${i.g[S.t]?.length ? i.g[S.t].map(g => esc(D.gifts[g])).join(' · ') : ''}</p>` : '';
 // 최근 여섯 달 사이 달라진 점을 짧은 꼬리표로
@@ -189,7 +192,6 @@ function viewList() {
   for (const [id, k] of [['fq', 'q'], ['fsido', 'sido'], ['flv', 'lv'], ['ffeat', 'feat'], ['fsort', 'sort']]) $('#' + id).oninput = e => { F[k] = e.target.value; shown = 50; draw(); };
   draw();
 }
-const original = s => `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${s}`;
 function csv(r) {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
   const lines = [['지자체', '조례 이름', '형태', '제정일', '최근 공포일', '구분', '지원 항목', '담긴 내용', '원문 주소'], ...r.map(i => [i.o, i.n, LEVEL[i.t[S.t]], i.a, i.p, i.k, giftsOf(i).map(g => D.gifts[g]).join(', '), i.f.map(f => D.features[f]).join(', '), original(i.s)])];
@@ -219,7 +221,7 @@ async function viewCompare() {
   try { await Promise.all(c.map(i => detail(i.sd))); } catch (e) { $('#main').innerHTML = `<p class="empty">${esc(e.message)} 새로고침해 주세요.</p>`; return; }
   if (S.v !== 'compare') return;
   const tr = (h, f) => `<tr><th scope="row">${h}</th>${c.map(i => `<td>${f(i)}</td>`).join('')}</tr>`;
-  $('#main').innerHTML = `<h2 class="lead">조례 ${c.length}개를 나란히 비교합니다</h2><div class="scroll"><table class="cmp"><thead><tr><td></td>${c.map(i => `<th scope="col"><button class="link" data-ord="${i.s}">${esc(i.n)}</button><br><small>${esc(i.o)}</small><br><button class="link" data-drop="${i.s}" aria-label="${esc(i.n)} 비교에서 빼기" style="font-size:14px;font-weight:400">빼기</button></th>`).join('')}</tr></thead><tbody>
+  $('#main').innerHTML = `<h2 class="lead">조례 ${c.length}개를 나란히 비교합니다</h2><div class="scroll"><table class="cmp"><thead><tr><td></td>${c.map(i => `<th scope="col"><button class="link" data-ord="${i.s}">${esc(i.n)}</button><br><small>${esc(i.o)}</small><br>${source(i)} <button class="link" data-drop="${i.s}" aria-label="${esc(i.n)} 비교에서 빼기" style="font-size:14px;font-weight:400">빼기</button></th>`).join('')}</tr></thead><tbody>
     ${tr('제정일', i => dot(i.a))}${tr('최근 공포일', i => `${dot(i.p)} ${esc(i.k)}`)}${tr('‘지원할 수 있다’ 문구', i => i.b ? '<span class="y">있음</span>' : '<span class="n">찾지 못함</span>')}
     ${tr('지원 항목', i => giftsOf(i).length ? giftsOf(i).map(g => `<span class="tag">${esc(D.gifts[g])}</span>`).join('') : '<span class="n">찾지 못함</span>')}
     ${Object.entries(D.features).map(([k, n]) => tr(esc(n), i => i.f.includes(k) ? '<span class="y">있음</span>' : '<span class="n">찾지 못함</span>')).join('')}
