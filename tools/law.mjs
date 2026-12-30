@@ -42,6 +42,31 @@ export const text = h => h
   .replace(/&(\w+);/g, (m, n) => ENT[n] ?? m)
   .replace(/\s+/g, ' ').trim();
 
+// 문장이 끝나기 전에 줄이 바뀌어, 저장한 조문이 '노력하여야 한'이나 '폭염취약계층을 방문'에서 끊긴 조례가 있다. 그런 줄을 찾는다.
+const LIST = /^\s*(\d+(의\d+)?|[가나다라마바사아자차카타파하])\s*[.)]/;
+const TAG = /\s*[<〈(\[（][^<>〈〉()\[\]]*(\d|삭\s*제|이동|종전|제목|본조|부칙|놀이터|한다|없다|명시|비전)[^<>〈〉()\[\]]*[>〉)\]）]+\s*/g;
+const DONE = /(다|함|음|임|것|각 호|각 목|같음|까|요|경우|자|때|사항|사업|현금|이동|삭제|개정)$/;
+export function cutLine(line) {
+  if (LIST.test(line) || /(이동|삭\s*제|종전)|개정\s*\)?\s*[>〉]\s*$/.test(line)) return false;
+  const s = line.replace(TAG, ' ').replace(/[\sㆍ·.,;:＂"”’']+$/, '').trim();
+  return !!s && !/^[①-⑳·ㆍ\s]*$/.test(s) && !/^제\d+조(의\d+)?(\([^)]*\))?$/.test(s) && !DONE.test(s);
+}
+export const isCut = articles => articles.some(a => a.lines.some(cutLine) || /다음\s*각\s*[호목][^.]{0,30}다\.?$/.test(a.lines.at(-1) ?? ''));
+
+// 조문의 문단. 보통은 pty1만 본문이다. 앞 문장이 끊겼거나 '다음 각 목'으로 끝났을 때만 다른 종류의 문단을 이어 붙인다.
+export function paragraphs(chunk) {
+  const lines = []; let raw = '', list = false;
+  for (const [, cls, html] of chunk.matchAll(/<p class="([^"]*)"[^>]*>([\s\S]*?)<\/p>/g)) {
+    const t = text(html);
+    if (!t) continue;
+    if (/^pty1/.test(cls)) { lines.push(t); raw = html; list = false; continue; }
+    if (!lines.length) continue;
+    if (cutLine(lines.at(-1))) { lines.push(lines.pop() + (/\s$/.test(raw) || /^\s/.test(html) ? ' ' : '') + t); raw = html; }
+    else if (LIST.test(t) && (list || /각\s*[호목]/.test(lines.at(-1)))) { lines.push(t); raw = html; list = true; }
+  }
+  return lines;
+}
+
 const ymd = s => {
   const m = s.match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/);
   return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
@@ -89,7 +114,7 @@ export async function body(seq) {
   const val = id => text(h.match(new RegExp(`id="${id}" name="${id}" value="([^"]*)"`))?.[1] ?? '');
   const sub = text(h.match(/class="subtit1">([\s\S]*?)<\/div>/)?.[1] ?? '');
   const owner = text(h.match(/class="cont_subtit">([\s\S]*?)<\/div>/)?.[1] ?? '');
-  const own = owner.match(/^([^(,]*)(?:\((.*)\))?\s*,?\s*([\d-]*)$/);   // 예: 강원특별자치도 원주시(기후에너지과), 033-000-0000
+  const own = owner.match(/^((?:\(구\))?[^(,]*)(?:\((.*)\))?\s*,?\s*([\d-]*)$/);   // 예: 강원특별자치도 원주시(기후에너지과), 033-000-0000
   const articles = [];
   // 조문마다 <a id="J번호:가지"> 표시가 있다. 부칙은 표시가 달라 섞이지 않는다.
   const parts = h.split(/<a id="J(\d+:\d+)"><\/a>/);
@@ -97,12 +122,12 @@ export async function body(seq) {
     const chunk = parts[i + 1].split(/<a id="|class="[^"]*(?:addenda|buchik)/i)[0];
     const label = text(chunk.match(/<label[^>]*>([\s\S]*?)<\/label>/)?.[1] ?? '');
     if (!label) continue;
-    const lines = [...chunk.matchAll(/<p class="pty1[^"]*">([\s\S]*?)<\/p>/g)].map(m => text(m[1])).filter(Boolean);
+    const lines = paragraphs(chunk);
     if (lines[0]?.startsWith(label)) lines[0] = lines[0].slice(label.length).trim();
     articles.push({ label, lines: lines.filter(Boolean) });
   }
   return {
-    seq, id: val('ordinId'), name: val('ordinNm'), org: own ? own[1].trim() : owner, dept: own?.[2] ?? '', tel: own?.[3] ?? '',
+    v: 2, seq, id: val('ordinId'), name: val('ordinNm'), org: own ? own[1].trim() : owner, dept: own?.[2] ?? '', tel: own?.[3] ?? '',
     enforced: ymd(sub.match(/시행 ([^\]]+)/)?.[1] ?? ''), promulgated: ymd(sub.split(']').slice(1).join(']')),
     kind: sub.match(/,\s*([^,\]]+)\]\s*$/)?.[1]?.trim() ?? '', articles,
   };

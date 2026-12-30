@@ -61,7 +61,9 @@ const yes = l => l === 'own' || l === 'aid';
 const state = l => yes(l) ? 'yes' : l === 'word' ? 'mid' : 'no';
 const SAY = { yes: '있음', mid: '언급만', no: '찾지 못함' };
 // 지원 항목이 조례에 나오지만 가구에 주는 근거는 아닌 경우(쉼터 냉방비, 계획에만 나온 말 등). 공동전기료는 따로 센다.
-const mention = (i, g) => (i.t.energy || i.t.vulnerable) && i.f.includes(g) && !(g === 'cost' && giftsOf(i).includes('shared'));
+// 쉼터·안부 확인·기후보험은 기후위기 취약계층 보호 주제의 항목이다.
+const GUARD = ['shelter', 'care', 'insurance'];
+const mention = (i, g) => (i.t.vulnerable || i.t.energy && !GUARD.includes(g)) && i.f.includes(g) && !(g === 'cost' && giftsOf(i).includes('shared'));
 const giftState = (id, g, own = giftMap(id)) => own[g] ? 'yes' : byUnit.get(id).some(i => mention(i, g)) ? 'mid' : 'no';
 // 조례에 담긴 내용. 취약계층 조문만 살핀 조례는 조례 전체에서 찾은 것(h)을 더해 본다.
 const whole = i => [...i.f, ...(i.h || []).filter(k => D.features[k])];
@@ -118,7 +120,7 @@ function viewMap() {
   // 시도별: 지원 근거가 있는 시군구 비율이 높은 순
   const areas = D.sidos.map(s => { const us = D.units.filter(u => u.sido === s && u.name), c = tally(us, t); return { s, all: us.length, c, rate: us.length ? (c.own + c.aid) / us.length : 0, pct: share(c.own + c.aid, us.length || 1) }; }).filter(a => a.all).sort((a, b) => b.rate - a.rate || b.all - a.all);
   // 지원 항목별: 전용 조례와 지원 조항에 그 항목이 적힌 지자체 수
-  const gifts = deep(t) ? Object.entries(D.gifts).map(([g, name]) => [g, name, D.units.filter(u => byUnit.get(u.id).some(i => i.g[t]?.includes(g))).length]).filter(([g, , c]) => c || g !== 'shared').sort((a, b) => b[2] - a[2]) : [];
+  const gifts = deep(t) ? Object.entries(D.gifts).map(([g, name]) => [g, name, D.units.filter(u => byUnit.get(u.id).some(i => i.g[t]?.includes(g))).length]).filter(([g, , c]) => c || !(t === 'energy' ? GUARD.includes(g) : g === 'shared')).sort((a, b) => b[2] - a[2]) : [];
   const most = Math.max(1, ...gifts.map(g => g[2]));
   const kinds = [['시도', '시도'], ['시', '시'], ['군', '군'], ['구', '자치구']].map(([k, name]) => { const us = D.units.filter(u => kindOf(u) === k), c = tally(us, t); return { name, all: us.length, c, pct: share(c.own + c.aid, us.length) }; });
   const low = [...kinds].sort((a, b) => a.pct - b.pct)[0], gap = Math.max(...kinds.map(k => k.pct)) - low.pct;
@@ -154,7 +156,7 @@ function viewTrend() {
   // 제정일을 아는 조례를 해마다 쌓은 수
   let run = Object.entries(made).filter(([y]) => +y < from).reduce((x, [, v]) => x + v, 0);
   const grown = years.map(y => run += made[y] || 0), W = 720, H = 190, px = k => 8 + k * (W - 60) / (years.length - 1), py = v => H - 30 - v / Math.max(1, run) * (H - 62);
-  const line = grown.map((v, k) => px(k).toFixed(1) + ',' + py(v).toFixed(1)).join(' '), changed = D.items.filter(i => i.v && i.t[t]).length;
+  const line = grown.map((v, k) => px(k).toFixed(1) + ',' + py(v).toFixed(1)).join(' '), changed = D.items.filter(i => i.v && i.t[t] && !waiting(i)).length;
   const again = own.filter(i => i.r).length;
   const year = new Date(D.at); year.setFullYear(year.getFullYear() - 1);
   const fresh = own.filter(i => i.a && !i.r && i.a >= year.toISOString().slice(0, 10)).length;
@@ -176,13 +178,13 @@ function viewTrend() {
       <circle cx="${px(years.length - 1)}" cy="${py(run)}" r="6.5" fill="var(--bar)" stroke="var(--card)" stroke-width="3"/>
       <text class="v" x="${px(years.length - 1)}" y="${py(run) - 15}" text-anchor="middle">${run}개</text>
       ${years.map((y, k) => `${k === 0 || k === years.length - 1 || (k % 5 === 0 && years.length - 1 - k > 2) ? `<text x="${px(k)}" y="${H - 10}" text-anchor="${k ? 'middle' : 'start'}">${y}</text>` : ''}<rect class="hit" x="${px(k) - (W - 60) / (years.length - 1) / 2}" y="0" width="${(W - 60) / (years.length - 1)}" height="${H - 30}" fill="transparent" data-tip="${grown[k]}개|${y}년까지 쌓인 조례"/>`).join('')}</svg></section></div>
-    <section class="panel"><h2>최근 여섯 달 사이 달라진 조례</h2><p class="note">${dot(D.since)}부터 ${dot(D.at.slice(0, 10))}까지입니다. 조례를 누르면 개정 전후 조문을 견줘 볼 수 있습니다.</p>
+    <section class="panel"><h2>최근 여섯 달 사이 달라진 조례</h2><p class="note">${dot(D.since)}부터 ${dot(D.at.slice(0, 10))}까지 공포된 조례입니다. 조례를 누르면 개정 전후 조문을 견줘 볼 수 있습니다.</p>
       <div class="filters"><select id="gkind" aria-label="달라진 내용"><option value="">달라진 조례 모두</option><option value="n">새로 생긴 조례</option>${deep(t) ? '<option value="k">취약계층 조문이 바뀐 조례</option>' : ''}</select>
       <select id="gsido" aria-label="시도"><option value="">전국</option>${D.sidos.map(s => `<option>${esc(s)}</option>`).join('')}</select></div><div id="news"></div></section></div>`;
   let more = 7;
   const draw = () => {
     const kind = $('#gkind').value, sido = $('#gsido').value;
-    const r = D.items.filter(i => i.v && i.t[t] && (!sido || i.sd === sido) && (!kind || (kind === 'n' ? i.v.n && !i.r : i.v.k)));
+    const r = D.items.filter(i => i.v && i.t[t] && !waiting(i) && (!sido || i.sd === sido) && (!kind || (kind === 'n' ? i.v.n && !i.r : i.v.k)));
     $('#news').innerHTML = r.length ? `<p class="count">${r.length}개</p><ul class="rows">${r.slice(0, more).map(i => row(i, `<p class="hint">${vtags(i)}</p>`)).join('')}</ul>${r.length > more ? '<p class="acts"><button class="btn" id="newsMore">더 보기</button></p>' : ''}` : blank('이 조건에 맞는 변화가 없습니다.<br>시도나 내용 조건을 넓혀 보세요.');
     if ($('#newsMore')) $('#newsMore').onclick = () => { more += 20; draw(); };
   };
@@ -249,7 +251,7 @@ async function viewCompare() {
   const tr = (h, f, cls = '') => `<tr${cls && ` class="${cls}"`}><th scope="row">${h}</th>${c.map(i => `<td>${f(i)}</td>`).join('')}</tr>`;
   // 항목마다 조례 사이에 차이가 나는지 보고, 다른 것부터 늘어놓는다.
   const has = y => y ? 'yes' : 'no', plainKeys = Object.entries(D.features).filter(([k]) => !D.gifts[k]);
-  const checks = [['‘지원할 수 있다’ 문구', i => has(i.b || i.h?.includes('may'))],
+  const checks = [['지원 문구 (‘지원할 수 있다’, ‘지원한다’)', i => has(i.b || i.j || i.h?.includes('may'))],
     ...Object.entries(D.gifts).map(([k, n]) => [n, i => giftsOf(i).includes(k) ? 'yes' : mention(i, k) ? 'mid' : 'no']),
     ...plainKeys.map(([k, n]) => [n, i => has(whole(i).includes(k))])].map(([n, f]) => [n, f, new Set(c.map(f))]);
   const only = s => checks.filter(x => x[2].size === 1 && x[2].has(s)), diff = checks.filter(x => x[2].size > 1), same = only('yes'), half = only('mid'), none = only('no');
@@ -383,7 +385,6 @@ function sheetRegion(u) {
 function summary(u) {
   const L = [`[${full(u)} 기후·에너지 조례 현황] ${D.at.slice(0, 10)} 기준`, ''];
   for (const [t, n] of Object.entries(D.topics)) {
-    if (t === 'general') continue;
     L.push(`■ ${n}: ${LEVEL[level(u.id, t)]}`);
     for (const i of byUnit.get(u.id).filter(i => i.t[t])) L.push(`- ${i.n} (${dot(i.p)} ${i.k}${deep(t) ? ', ' + LEVEL[i.t[t]] : ''})${i.g?.[t]?.length ? ' 지원 항목: ' + i.g[t].map(g => D.gifts[g]).join(', ') : ''} ${original(i.s)}`);
     L.push('');
@@ -404,10 +405,11 @@ function sheetOrd(i, back) {
   return head(back) + `<div class="sb" data-topic="${i.t[S.t] ? S.t : main}"><h2 id="sheetTitle">${esc(i.n)}</h2>
     <p style="margin-top:8px">${Object.entries(i.t).map(([t, l]) => `<span class="tag">${esc(D.topics[t])}${l === 'aid' ? ': 지원 조항' : l === 'word' ? ': 언급만' : ''}</span>`).join('')}</p>
     <dl class="meta"><dt>지자체</dt><dd>${esc(i.o)}${i.l ? ' (통합·개편 전 지자체)' : ''}</dd><dt>담당 부서</dt><dd>${esc(d.d || '확인 안 됨')}${d.tel ? ` <a href="tel:${esc(d.tel)}">${esc(d.tel)}</a>` : ''}</dd>
-    <dt>시행일</dt><dd>${dot(i.e)}${soon(i) ? ' (시행 전)' : ''}</dd>${i.b ? '<dt>지원 문구</dt><dd>단체장이 “지원할 수 있다”고 정함 (재량)</dd>' : ''}${i.i ? `<dt>관련 조항 신설</dt><dd>${dot(i.i)}</dd>` : ''}</dl>
+    <dt>시행일</dt><dd>${dot(i.e)}${soon(i) ? ' (시행 전)' : ''}</dd>${i.j ? '<dt>지원 문구</dt><dd>“지원한다”고 정함</dd>' : i.b ? '<dt>지원 문구</dt><dd>단체장이 “지원할 수 있다”고 정함 (재량)</dd>' : ''}${i.i ? `<dt>관련 조항 신설</dt><dd>${dot(i.i)}</dd>` : ''}</dl>
     <div class="acts"><a class="btn main" href="${original(i.s)}" target="_blank" rel="noopener">법령정보센터 원문 열기</a><button class="btn" data-pick="${i.s}" aria-pressed="${picks.includes(i.s)}">${picks.includes(i.s) ? '비교에서 빼기' : '비교에 담기'}</button></div>
     ${coming(i, d)}
     ${d.z ? `<p class="note">법령정보센터에 지금 판의 조문이 비어 있어 ${dot(d.z)} 판의 조문을 보여 줍니다.</p>` : ''}
+    ${d.q ? '<p class="note">받은 조문 가운데 문장이 중간에서 끊긴 곳이 있습니다. 전체 내용은 법령정보센터 원문에서 확인해 주세요.</p>' : ''}
     ${giftsOf(i).length ? `<h3>지원 항목</h3><p>${giftsOf(i).map(g => `<span class="tag">${esc(D.gifts[g])}</span>`).join('')}</p>` : ''}
     ${changes(i, d)}
     ${etc.length ? `<h3>${giftsOf(i).length ? '그 밖에 담긴 내용' : '담긴 내용'}</h3><p>${etc.map(f => `<span class="tag">${esc(D.features[f])}</span>`).join('')}</p>` : ''}
@@ -441,10 +443,10 @@ const HELP = [
     <dt>${mark('no')}</dt><dd>관련 조문을 <b>찾지 못했습니다</b>. 조례가 없다고 확정한 것은 아닙니다.</dd></dl>
     <p class="note">예: 탄소중립 기본 조례에 “기후위기에 따른 취약계층의 재해 예방에 관한 사항을 계획에 포함한다”고만 적혀 있으면 △입니다. “폭염 취약계층에게 냉방용품을 지원할 수 있다”고 적혀 있으면 ✓입니다.</p>`],
   ['care', '해석할 때 주의할 점', () => `<ul class="hul">
-    <li><b>✓는 ‘지원하고 있다’는 뜻이 아닙니다.</b> 조례에 근거가 있다는 뜻입니다. “지원할 수 있다”는 단체장의 재량이고, 실제 지원은 예산과 사업에 달려 있습니다. 담당 부서에 확인해 주세요.</li>
+    <li><b>✓는 ‘지원하고 있다’는 뜻이 아닙니다.</b> 조례에 근거가 있다는 뜻입니다. “지원할 수 있다”는 단체장의 재량입니다. “지원한다”고 정한 조례도 대개 예산의 범위에서 지원합니다. 담당 부서에 확인해 주세요.</li>
     <li><b>✕는 ‘지원이 없다’는 뜻이 아닙니다.</b> 조례 없이 국비·도비 사업이나 자체 지침으로 지원하는 곳도 있고, 시도 조례가 시군구 주민에게 적용되기도 합니다.</li>
     <li><b>✓가 많다고 더 잘하는 곳은 아닙니다.</b> 조례에 적힌 항목의 종류만 셌고, 금액이나 대상 규모는 견주지 않습니다.</li>
-    <li><b>낱말로 자동 분류한 결과입니다.</b> 흔하지 않은 표현은 놓칠 수 있습니다. 보고서나 제안서에 쓰기 전에 ‘원문 ↗’으로 조문을 확인해 주세요.</li>
+    <li><b>낱말로 자동 분류한 결과입니다.</b> 흔하지 않은 표현은 놓칠 수 있고, 별표는 읽지 않습니다. 보고서나 제안서에 쓰기 전에 ‘원문 ↗’으로 조문을 확인해 주세요.</li>
     <li><b>${dot(D.at.slice(0, 10))}에 모은 자료입니다.</b> 그 뒤에 바뀐 조례는 반영되지 않았습니다. 규칙, 교육청 조례, 폐지된 조례는 담지 않았습니다.</li>
     <li><b>공포했지만 시행 전인 조례가 있습니다.</b> 새 조례는 시행일부터 세고, 개정판은 ‘시행 예정’으로 적습니다.</li></ul>`],
   ['step', '네 단계로 자세히 보기', () => `<p>지도의 ‘네 단계로 자세히’를 누르면 ✓를 둘로 나눕니다.</p><dl class="hdl two-col">
@@ -458,7 +460,7 @@ const HELP = [
     <dt>에너지 일반·전환</dt><dd>에너지 기본 조례, 태양광·신재생에너지 조례</dd></dl>
     <p class="note">뒤의 두 주제는 조례가 있는지만 보므로 △가 없습니다.</p>`],
   ['gift', '지원 항목을 세는 기준', () => `<dl class="hdl two-col">
-    <dt>냉난방비·에너지 비용</dt><dd>취약계층 <b>가구</b>에 주는 비용만 ✓입니다. 무더위쉼터에 주는 냉방비만 있으면 △입니다.</dd>
+    <dt>냉난방비·에너지 비용</dt><dd>취약계층 <b>가구</b>에 주는 비용만 ✓입니다. 무더위쉼터에 주는 냉방비만 있으면 △입니다. 경로당 같은 시설의 냉난방비는 뺍니다.</dd>
     <dt>임대주택 공동전기료</dt><dd>영구임대아파트 등의 복도·승강기·보안등 요금. 가구의 냉난방비와 따로 셉니다.</dd>
     <dt>냉난방 기기·물품</dt><dd>선풍기, 에어컨, 보일러, 방한용품 등</dd>
     <dt>주거환경·단열 개선</dt><dd>단열, 창호, 집수리, 지붕녹화·지붕채색, 주거 안정 지원. 거리에 두는 저감시설은 뺍니다.</dd>

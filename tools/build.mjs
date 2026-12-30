@@ -4,6 +4,7 @@ import path from 'node:path';
 import { analyze, articleTopics, TOPICS, FEATURES, GIFTS } from './classify.mjs';
 import { compare, baseVersion } from './diff.mjs';
 import { splitFormer } from './region.mjs';
+import { isCut } from './law.mjs';
 import { stamp } from './stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -36,7 +37,7 @@ for (const { seq, org: listed } of found.list) {
   // 일부 옛 지자체 조례는 본문에 기관 이름이 없어 목록이나 조례 이름에서 가져온다.
   doc.org ||= listed || (doc.name.match(/^(광주광역시|전라남도)/) ? '(구)' + doc.name.match(/^(광주광역시|전라남도)/)[1] : '');
   if (!doc.name) { (unmatched['본문 없음'] ??= []).push(seq); continue; }
-  const area = doc.dept.match(/^(.*?)\)\s*,\s*(0\d+)$/);   // 전화번호가 '055)940-0000' 꼴이면 지역번호가 부서 쪽에 붙어 온다
+  const area = doc.dept.match(/^(.*?)\)\s*,\s*\(?(0\d+)$/);   // 전화번호가 '055)940-0000'이나 '(033)340-0000' 꼴이면 지역번호가 부서 쪽에 붙어 온다
   if (area) [doc.dept, doc.tel] = [area[1], `${area[2]}-${doc.tel}`];
   if (/교육청|교육감/.test(doc.org)) { dropped.edu++; continue; }
   // 원본에 현재 판 조문이 비어 있으면 바로 전 판의 조문을 대신 쓰고 화면에 밝힌다.
@@ -64,6 +65,7 @@ for (const { seq, org: listed } of found.list) {
     y: hist.filter(h => !/제정/.test(h.kind)).map(h => +h.promulgated.slice(0, 4)),
     a: first && /제정/.test(first.kind) ? first.promulgated : '',   // 첫 기록이 제정이 아니면 제정일을 모른다
   };
+  if (r.duty) item.j = 1;   // '지원할 수 있다'가 아니라 '지원한다'고 정함
   if (r.extra.length) item.h = r.extra;   // 취약계층 조문 밖에서 찾은 내용 (조례 비교에 쓴다)
   // 조항형은 (조신설 날짜) 표시가 있을 때만 생긴 때를 안다.
   const ins = r.key.map(k => k.inserted).filter(Boolean).sort()[0];
@@ -87,7 +89,7 @@ for (const { seq, org: listed } of found.list) {
   items.push(item);
   details[seq] = {
     ...(was && { w: was }),
-    ...(stand && { z: stand.promulgated }), d: doc.dept, tel: doc.tel, h: hist.map(h => [h.promulgated, h.kind, h.seq]),
+    ...(stand && { z: stand.promulgated }), ...(isCut(doc.articles) && { q: 1 }), d: doc.dept, tel: doc.tel, h: hist.map(h => [h.promulgated, h.kind, h.seq]),
     x: doc.articles.map((a, i) => [a.label, a.lines, r.key.find(k => k.i === i)?.topics ?? [], ...(r.key.find(k => k.i === i)?.aid ? [1] : [])]),
   };
 }

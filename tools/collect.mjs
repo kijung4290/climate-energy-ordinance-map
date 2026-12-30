@@ -11,12 +11,14 @@ const C = p => path.join(ROOT, '.cache', p);
 const read = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const write = (p, v) => fs.writeFileSync(p, JSON.stringify(v));
 
-export const NAME_QUERIES = ['에너지', '기후', '탄소중립', '녹색성장', '폭염', '한파', '온열', '난방', '연탄', '태양광', '햇빛', '정의로운 전환', '자연재난', '전기요금', '전기료', '월동'];
+export const NAME_QUERIES = ['에너지', '기후', '탄소중립', '녹색성장', '폭염', '한파', '온열', '난방', '연탄', '태양광', '햇빛', '정의로운 전환', '자연재난', '전기요금', '전기료', '월동', '솔라시티', '알이백', 'RE100', '보일러', '혹서', '혹한', '동절기'];
 export const ARTICLE_QUERIES = [
   '"기후위기 취약계층"', '"기후위기취약계층"', '"기후변화 취약계층"', '"기후위기에 취약한"', '"폭염 취약계층"', '"한파 취약계층"',
   '"에너지 취약계층"', '"에너지취약계층"', '"에너지 빈곤층"', '"에너지빈곤층"', '"에너지 소외계층"', '"에너지소외계층"', '"에너지이용 소외계층"',
   '"에너지복지"', '"에너지 복지"', '"에너지바우처"', '"에너지이용권"', '"난방비"', '"냉방비"', '"냉난방비"',
   '"연료비"', '"전기요금"', '"전기료"', '"월동"', '"에너지 비용"', '"에너지효율 개선"', '"무더위쉼터"', '"한파쉼터"', '"폭염ㆍ한파"', '"온열질환"', '"기후재난"',
+  // 띄어쓰기나 낱말만 다른 표현
+  '"기후취약계층"', '"폭염취약계층"', '"한파취약계층"', '"민감대상"', '"전기사용료"', '"냉ㆍ난방비"', '"무더위 쉼터"', '"한파 쉼터"', '"한랭질환"', '"기후보험"', '"에너지효율개선"',
 ];
 
 async function pool(items, n, fn) {
@@ -47,7 +49,9 @@ write(C('found.json'), { at, since, list });
 // 법령정보센터에서 열리지 않는 조례가 가끔 있다. 몇 건은 건너뛰고 다음 갱신 때 다시 받되, 많으면 장애로 보고 멈춘다.
 const MAX_SKIP = 10, skipped = [];
 async function download(dir, rows, fn) {
-  const todo = rows.filter(r => !fs.existsSync(C(`${dir}/${r.seq}.json`)));
+  // 조문이 중간에 끊긴 채 받아 둔 것은 고친 방법으로 한 번 다시 받는다.
+  const stale = f => { const d = read(f); return dir === 'body' && !(d.v >= 2) && law.isCut(d.articles ?? []); };
+  const todo = rows.filter(r => { const f = C(`${dir}/${r.seq}.json`); return !fs.existsSync(f) || stale(f); });
   console.log(`${dir}: ${rows.length}개 가운데 ${todo.length}개를 새로 받음`);
   await pool(todo, 2, async (r, k) => {
     try { write(C(`${dir}/${r.seq}.json`), await fn(r.seq)); } catch (e) {
